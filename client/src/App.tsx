@@ -41,6 +41,8 @@ const INITIAL_HUD: HudSnapshot = {
   bossShielded: false,
   hasSavedRun: false,
   saveStatusMessage: null,
+  syncStatus: 'idle',
+  lastSyncedAt: null,
   gaapActive: true,
   paimonActive: false,
   belialActive: false,
@@ -97,8 +99,11 @@ export default function App() {
       {hud.phase === 'title' && (
         <TitleScreen
           hasSavedRun={hud.hasSavedRun}
+          syncStatus={hud.syncStatus}
           onStartNew={() => engineRef.current?.startNewRun()}
-          onContinue={() => engineRef.current?.continueSavedRun()}
+          onContinue={() => {
+            void engineRef.current?.loadSavedRun(true);
+          }}
         />
       )}
 
@@ -106,7 +111,10 @@ export default function App() {
         <GameHud
           hud={hud}
           damages={damages}
-          onSave={() => engineRef.current?.saveProgress()}
+          onSave={() => engineRef.current?.saveProgress(false)}
+          onLoad={() => {
+            void engineRef.current?.loadSavedRun(true);
+          }}
           onReset={() => engineRef.current?.resetAllProgress()}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onPause={() => engineRef.current?.togglePause()}

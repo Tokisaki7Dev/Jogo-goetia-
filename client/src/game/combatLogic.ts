@@ -1979,9 +1979,11 @@ export function serializeSavePayloadV2(params: {
     goetia72,
   } = params;
 
+  const nowIso = new Date().toISOString();
   return {
     schemaVersion: 2,
-    savedAt: new Date().toISOString(),
+    savedAt: nowIso,
+    updatedAt: nowIso,
     act,
     act3Choice,
     endingId,
@@ -1990,6 +1992,8 @@ export function serializeSavePayloadV2(params: {
       maxHp: Math.round(player.maxHp),
       sealEnergy: Math.round(player.sealEnergy),
       sealCorruption: player.sealCorruption,
+      x: Number(player.x.toFixed(2)),
+      z: Number(player.z.toFixed(2)),
     },
     allies: {
       gaapJoined: gaapActive,
@@ -2047,12 +2051,24 @@ export function parseSavePayloadV2(raw: string | null): SavePayloadV2 | null {
           ? endingRaw
           : null;
 
+      const fallbackIso = new Date().toISOString();
+      const savedAt =
+        typeof parsed.savedAt === 'string' ? parsed.savedAt : fallbackIso;
+      const updatedAt =
+        typeof parsed.updatedAt === 'string' ? parsed.updatedAt : savedAt;
+      const px =
+        typeof parsed.player.x === 'number' && Number.isFinite(parsed.player.x)
+          ? Math.max(-18, Math.min(18, Number(parsed.player.x.toFixed(2))))
+          : 0;
+      const pz =
+        typeof parsed.player.z === 'number' && Number.isFinite(parsed.player.z)
+          ? Math.max(-18, Math.min(18, Number(parsed.player.z.toFixed(2))))
+          : 3.5;
+
       return {
         schemaVersion: 2,
-        savedAt:
-          typeof parsed.savedAt === 'string'
-            ? parsed.savedAt
-            : new Date().toISOString(),
+        savedAt,
+        updatedAt,
         act,
         act3Choice,
         endingId,
@@ -2061,6 +2077,8 @@ export function parseSavePayloadV2(raw: string | null): SavePayloadV2 | null {
           maxHp: Math.max(120, Math.min(200, Math.floor(parsed.player.maxHp ?? 120))),
           sealEnergy: Math.max(0, Math.min(100, Math.floor(parsed.player.sealEnergy ?? 100))),
           sealCorruption: Math.max(1, Math.min(10, Math.floor(parsed.player.sealCorruption ?? 1))),
+          x: px,
+          z: pz,
         },
         allies: {
           gaapJoined: Boolean(parsed.allies?.gaapJoined ?? true),
@@ -2087,12 +2105,14 @@ export function parseSavePayloadV2(raw: string | null): SavePayloadV2 | null {
       typeof parsed.hp === 'number' &&
       typeof parsed.sealCorruption === 'number'
     ) {
+      const legacyIso =
+        typeof parsed.savedAt === 'string'
+          ? parsed.savedAt
+          : new Date().toISOString();
       return {
         schemaVersion: 2,
-        savedAt:
-          typeof parsed.savedAt === 'string'
-            ? parsed.savedAt
-            : new Date().toISOString(),
+        savedAt: legacyIso,
+        updatedAt: legacyIso,
         act: 1,
         act3Choice: null,
         endingId: null,
@@ -2101,6 +2121,8 @@ export function parseSavePayloadV2(raw: string | null): SavePayloadV2 | null {
           maxHp: 120,
           sealEnergy: Math.max(0, Math.min(100, Math.floor(parsed.sealEnergy ?? 100))),
           sealCorruption: Math.max(1, Math.min(10, Math.floor(parsed.sealCorruption))),
+          x: 0,
+          z: 3.5,
         },
         allies: {
           gaapJoined: true,
@@ -2123,6 +2145,27 @@ export function parseSavePayloadV2(raw: string | null): SavePayloadV2 | null {
   } catch {
     return null;
   }
+}
+
+export function pickPreferredSave(
+  localSave: SavePayloadV2 | null,
+  cloudSave: SavePayloadV2 | null
+): { save: SavePayloadV2 | null; source: 'cloud' | 'local' | 'none' } {
+  if (!localSave && !cloudSave) {
+    return { save: null, source: 'none' };
+  }
+  if (!localSave && cloudSave) {
+    return { save: cloudSave, source: 'cloud' };
+  }
+  if (localSave && !cloudSave) {
+    return { save: localSave, source: 'local' };
+  }
+  const localTs = Date.parse(localSave!.updatedAt || localSave!.savedAt) || 0;
+  const cloudTs = Date.parse(cloudSave!.updatedAt || cloudSave!.savedAt) || 0;
+  if (cloudTs > localTs) {
+    return { save: cloudSave, source: 'cloud' };
+  }
+  return { save: localSave, source: 'local' };
 }
 
 export { applyGoetiaOverrides, createInitialGoetia72, setDemonStatus };

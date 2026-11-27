@@ -191,6 +191,8 @@ export interface FloatingDamage {
   visible: boolean;
 }
 
+export type SyncStatus = 'idle' | 'syncing' | 'cloud_ok' | 'offline_local';
+
 export interface HudSnapshot {
   phase: GamePhase;
   act: ActNumber;
@@ -224,6 +226,8 @@ export interface HudSnapshot {
   bossShielded: boolean;
   hasSavedRun: boolean;
   saveStatusMessage: string | null;
+  syncStatus: SyncStatus;
+  lastSyncedAt: string | null;
   gaapActive: boolean;
   paimonActive: boolean;
   belialActive: boolean;
@@ -244,6 +248,7 @@ export interface HudSnapshot {
 export interface SavePayloadV2 {
   schemaVersion: 2;
   savedAt: string;
+  updatedAt: string;
   act: ActNumber;
   act3Choice: Act3Choice | null;
   endingId: EndingId | null;
@@ -252,6 +257,8 @@ export interface SavePayloadV2 {
     maxHp: number;
     sealEnergy: number;
     sealCorruption: number;
+    x?: number;
+    z?: number;
   };
   allies: {
     gaapJoined: boolean;

@@ -17,6 +17,7 @@ import {
   markGoetiaBossDefeated,
   PARTITION_X,
   parseSavePayloadV2,
+  pickPreferredSave,
   resolveArenaAndPillarCollisions,
   serializeSavePayloadV2,
   setDemonStatus,
@@ -425,4 +426,49 @@ test('Wave spawning covers Acts I-IV archetypes and bosses cleanly', () => {
   assert.equal(act4Guard.length, 3);
   assert.ok(act4Boss.some((e) => e.archetype === 'architect'));
 });
+
+test('pickPreferredSave prioritizes newer cloud updatedAt or empty local and falls back locally offline', () => {
+  const player = createInitialPlayer();
+  player.x = 4.25;
+  player.z = -3.75;
+  const base = serializeSavePayloadV2({
+    act: 2,
+    wave: 2,
+    kills: 10,
+    player,
+    damageTaken: 15,
+    elapsedSeconds: 80,
+    gaapActive: true,
+    paimonActive: true,
+    riftUnlocked: false,
+    altars: createInitialAltars(2),
+    goetia72: createInitialGoetia72(),
+  });
+
+  const olderLocal = { ...base, updatedAt: '2026-11-26T17:00:00.000Z', savedAt: '2026-11-26T17:00:00.000Z' };
+  const newerCloud = {
+    ...base,
+    act: 3 as const,
+    updatedAt: '2026-11-26T18:00:00.000Z',
+    savedAt: '2026-11-26T18:00:00.000Z',
+  };
+
+  const cloudWins = pickPreferredSave(olderLocal, newerCloud);
+  assert.equal(cloudWins.source, 'cloud');
+  assert.equal(cloudWins.save?.act, 3);
+  assert.equal(cloudWins.save?.player.x, 4.25);
+  assert.equal(cloudWins.save?.player.z, -3.75);
+
+  const emptyLocal = pickPreferredSave(null, newerCloud);
+  assert.equal(emptyLocal.source, 'cloud');
+
+  const offlineFallback = pickPreferredSave(olderLocal, null);
+  assert.equal(offlineFallback.source, 'local');
+  assert.equal(offlineFallback.save?.act, 2);
+
+  const localNewer = pickPreferredSave(newerCloud, olderLocal);
+  assert.equal(localNewer.source, 'local');
+  assert.equal(localNewer.save?.act, 3);
+});
+
 

@@ -1,7 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Router } from 'express';
-import { isValidSlotId, validateSavePayloadV2 } from '../validation.js';
+import {
+  isValidSlotId,
+  SavePayloadV2,
+  validateCloudSaveEnvelope,
+  validateSavePayloadV2,
+} from '../validation.js';
 
 function resolveSavePath(dataDir: string, slotId: string): string | null {
   if (!isValidSlotId(slotId)) return null;
@@ -11,9 +16,46 @@ function resolveSavePath(dataDir: string, slotId: string): string | null {
   return targetPath;
 }
 
+async function persistSaveAtomically(
+  baseDir: string,
+  filePath: string,
+  validated: SavePayloadV2
+): Promise<void> {
+  await fs.mkdir(baseDir, { recursive: true });
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tempPath, JSON.stringify(validated, null, 2), 'utf8');
+  await fs.rename(tempPath, filePath);
+}
+
 export function createSavesRouter(dataDir: string): Router {
   const router = Router();
   const baseDir = path.resolve(dataDir);
+
+  router.post('/', async (req, res) => {
+    const envelope = validateCloudSaveEnvelope(req.body);
+    if (!envelope) {
+      res.status(400).json({ error: 'Payload { slotId, data } inválido.' });
+      return;
+    }
+
+    const filePath = resolveSavePath(baseDir, envelope.slotId);
+    if (!filePath) {
+      res.status(400).json({ error: 'Identificador de slot inválido.' });
+      return;
+    }
+
+    try {
+      await persistSaveAtomically(baseDir, filePath, envelope.data);
+      res.status(200).json({
+        ok: true,
+        slotId: envelope.slotId,
+        updatedAt: envelope.data.updatedAt,
+        savedAt: envelope.data.savedAt,
+      });
+    } catch {
+      res.status(500).json({ error: 'Falha ao persistir save na nuvem.' });
+    }
+  });
 
   router.get('/:slotId', async (req, res) => {
     const filePath = resolveSavePath(baseDir, req.params.slotId);
@@ -29,7 +71,12 @@ export function createSavesRouter(dataDir: string): Router {
         res.status(422).json({ error: 'Arquivo de save corrompido.' });
         return;
       }
-      res.status(200).json({ slotId: req.params.slotId, save: parsed });
+      res.status(200).json({
+        slotId: req.params.slotId,
+        updatedAt: parsed.updatedAt,
+        data: parsed,
+        save: parsed,
+      });
     } catch (error) {
       const err = error as NodeJS.ErrnoException;
       if (err.code === 'ENOENT') {
@@ -54,13 +101,11 @@ export function createSavesRouter(dataDir: string): Router {
     }
 
     try {
-      await fs.mkdir(baseDir, { recursive: true });
-      const tempPath = `${filePath}.${process.pid}.tmp`;
-      await fs.writeFile(tempPath, JSON.stringify(validated, null, 2), 'utf8');
-      await fs.rename(tempPath, filePath);
+      await persistSaveAtomically(baseDir, filePath, validated);
       res.status(200).json({
         ok: true,
         slotId: req.params.slotId,
+        updatedAt: validated.updatedAt,
         savedAt: validated.savedAt,
       });
     } catch {

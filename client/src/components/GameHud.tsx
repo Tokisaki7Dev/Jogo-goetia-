@@ -5,6 +5,7 @@ interface GameHudProps {
   hud: HudSnapshot;
   damages: FloatingDamage[];
   onSave: () => void;
+  onLoad: () => void;
   onReset: () => void;
   onToggleMute: () => void;
   onPause: () => void;
@@ -22,6 +23,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   hud,
   damages,
   onSave,
+  onLoad,
   onReset,
   onToggleMute,
   onPause,
@@ -296,24 +298,44 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
 
           <div className="flex items-center gap-1">
-
-            {/* Save */}
+            {/* Save to Cloud + Local */}
             <button
               type="button"
               tabIndex={-1}
-              aria-label="Salvar progresso local"
-              title="Salvar Pacto Local"
+              aria-label="Salvar na Nuvem"
+              title="Salvar na Nuvem + Local"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onSave();
               }}
-              className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center bg-[#181216]/95 hover:bg-[#2b2025] border border-[#7c5632] text-[#e7d7c1] cursor-pointer"
+              className="w-7 h-8 sm:w-auto sm:px-2 flex items-center justify-center gap-1 bg-[#181216]/95 hover:bg-[#2b2025] active:bg-[#3a2a31] border border-[#8c6239] text-[#f3e8d8] text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase cursor-pointer"
             >
-              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
                 <polyline points="17 21 17 13 7 13 7 21" />
                 <polyline points="7 3 7 8 15 8" />
               </svg>
+              <span className="hidden sm:inline">Salvar</span>
+            </button>
+
+            {/* Load Cloud / Local Save */}
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Carregar Save"
+              title="Carregar Save (Nuvem / Local)"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onLoad();
+              }}
+              className="w-7 h-8 sm:w-auto sm:px-2 flex items-center justify-center gap-1 bg-[#141720]/95 hover:bg-[#1e2636] active:bg-[#273247] border border-[#5f7a9a] text-[#dce8f5] text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase cursor-pointer"
+            >
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span className="hidden sm:inline">Carregar</span>
             </button>
 
             {/* Reset */}
@@ -326,7 +348,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onReset();
               }}
-              className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center bg-[#181216]/95 hover:bg-[#2b2025] border border-[#7c5632] text-[#e7d7c1] cursor-pointer"
+              className="w-7 h-8 sm:w-8 sm:h-8 flex items-center justify-center bg-[#181216]/95 hover:bg-[#2b2025] border border-[#7c5632] text-[#e7d7c1] cursor-pointer"
             >
               <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" strokeWidth="2">
                 <polyline points="1 4 1 10 7 10" />
@@ -344,7 +366,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onToggleMute();
               }}
-              className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center bg-[#181216]/95 hover:bg-[#2b2025] border border-[#7c5632] text-[#e7d7c1] cursor-pointer"
+              className="w-7 h-8 sm:w-8 sm:h-8 flex items-center justify-center bg-[#181216]/95 hover:bg-[#2b2025] border border-[#7c5632] text-[#e7d7c1] cursor-pointer"
             >
               {hud.muted ? (
                 <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" strokeWidth="2">
@@ -370,7 +392,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onPause();
               }}
-              className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center bg-[#181216]/95 hover:bg-[#2b2025] border border-[#7c5632] text-[#e7d7c1] cursor-pointer"
+              className="w-7 h-8 sm:w-8 sm:h-8 flex items-center justify-center bg-[#181216]/95 hover:bg-[#2b2025] border border-[#7c5632] text-[#e7d7c1] cursor-pointer"
             >
               <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="currentColor">
                 <rect x="6" y="4" width="4" height="16" />
@@ -380,11 +402,46 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        {hud.saveStatusMessage && (
-          <div className="px-2.5 py-1 bg-[#1b1418] border border-[#9a6b38] text-[11px] font-medium text-[#e9d5b8]">
-            {hud.saveStatusMessage}
-          </div>
-        )}
+        <div className="flex items-center gap-1.5">
+          {hud.syncStatus !== 'idle' && (
+            <div
+              data-testid="sync-status-badge"
+              className={`px-2 py-0.5 border text-[10px] font-semibold tracking-wider uppercase flex items-center gap-1.5 ${
+                hud.syncStatus === 'syncing'
+                  ? 'bg-[#101c28]/92 border-[#38bdf8] text-[#bae6fd]'
+                  : hud.syncStatus === 'cloud_ok'
+                  ? 'bg-[#0e1d16]/92 border-[#34d399]/80 text-[#a7f3d0]'
+                  : 'bg-[#211810]/92 border-[#d97706]/80 text-[#fde68a]'
+              }`}
+            >
+              <span
+                className={`inline-block w-1.5 h-1.5 ${
+                  hud.syncStatus === 'syncing'
+                    ? 'bg-[#38bdf8] animate-pulse'
+                    : hud.syncStatus === 'cloud_ok'
+                    ? 'bg-[#34d399]'
+                    : 'bg-[#f59e0b]'
+                }`}
+              />
+              <span>
+                {hud.syncStatus === 'syncing'
+                  ? 'Sincronizando...'
+                  : hud.syncStatus === 'cloud_ok'
+                  ? 'Nuvem OK'
+                  : 'Salvo Local / Offline'}
+              </span>
+            </div>
+          )}
+
+          {hud.saveStatusMessage && (
+            <div
+              data-testid="save-toast"
+              className="hidden sm:block px-2.5 py-0.5 bg-[#1b1418]/95 border border-[#9a6b38] text-[10px] font-medium text-[#e9d5b8]"
+            >
+              {hud.saveStatusMessage}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* BOTTOM-CENTER: Interact Prompt + Dialogue Bark + Desktop Skill Bar */}

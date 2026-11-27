@@ -6,6 +6,7 @@ export type GoetiaStatus = 'undiscovered' | 'discovered' | 'pact' | 'boss';
 export interface SavePayloadV2 {
   schemaVersion: 2;
   savedAt: string;
+  updatedAt: string;
   act: ActNumber;
   act3Choice: Act3Choice | null;
   endingId: EndingId | null;
@@ -14,6 +15,8 @@ export interface SavePayloadV2 {
     maxHp: number;
     sealEnergy: number;
     sealCorruption: number;
+    x?: number;
+    z?: number;
   };
   allies: {
     gaapJoined: boolean;
@@ -84,6 +87,11 @@ export function validateSavePayloadV2(input: unknown): SavePayloadV2 | null {
       ? input.savedAt
       : new Date().toISOString();
 
+  const updatedAt =
+    typeof input.updatedAt === 'string' && input.updatedAt.length > 0 && input.updatedAt.length <= 64
+      ? input.updatedAt
+      : savedAt;
+
   const act3Choice =
     input.act3Choice === null || input.act3Choice === undefined
       ? null
@@ -109,6 +117,20 @@ export function validateSavePayloadV2(input: unknown): SavePayloadV2 | null {
   ) {
     return null;
   }
+
+  const playerX =
+    input.player.x === undefined
+      ? 0
+      : isFiniteInRange(input.player.x, -30, 30)
+      ? Number(input.player.x.toFixed(2))
+      : undefined;
+  const playerZ =
+    input.player.z === undefined
+      ? 3.5
+      : isFiniteInRange(input.player.z, -30, 30)
+      ? Number(input.player.z.toFixed(2))
+      : undefined;
+  if (playerX === undefined || playerZ === undefined) return null;
 
   if (!isRecord(input.allies)) return null;
   if (
@@ -149,6 +171,7 @@ export function validateSavePayloadV2(input: unknown): SavePayloadV2 | null {
   return {
     schemaVersion: 2,
     savedAt,
+    updatedAt,
     act: input.act as ActNumber,
     act3Choice,
     endingId,
@@ -157,6 +180,8 @@ export function validateSavePayloadV2(input: unknown): SavePayloadV2 | null {
       maxHp: Math.round(input.player.maxHp),
       sealEnergy: Math.round(input.player.sealEnergy),
       sealCorruption: Math.round(input.player.sealCorruption),
+      x: playerX,
+      z: playerZ,
     },
     allies: {
       gaapJoined: input.allies.gaapJoined,
@@ -173,6 +198,17 @@ export function validateSavePayloadV2(input: unknown): SavePayloadV2 | null {
       claimedAltarIds,
     },
   };
+}
+
+export function validateCloudSaveEnvelope(
+  input: unknown
+): { slotId: string; data: SavePayloadV2 } | null {
+  if (!isRecord(input)) return null;
+  const rawSlot = typeof input.slotId === 'string' ? input.slotId : '';
+  if (!isValidSlotId(rawSlot)) return null;
+  const data = validateSavePayloadV2(input.data);
+  if (!data) return null;
+  return { slotId: rawSlot, data };
 }
 
 export function validateGameEventInput(

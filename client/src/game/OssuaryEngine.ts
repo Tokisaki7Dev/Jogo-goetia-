@@ -2,10 +2,14 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SoundEngine } from './audio';
 import {
+  clearLocalSaves,
+  DEFAULT_SAVE_SLOT,
   deleteCloudSave,
-  fetchCloudSave,
+  loadLocalSave,
+  resolveCloudOrLocalSave,
+  saveLocalImmediate,
+  saveToCloud,
   sendGameEvent,
-  syncCloudSave,
 } from './cloudSave';
 import {
   ACT_TITLES,
@@ -23,10 +27,8 @@ import {
   determineEnding,
   getEndingById,
   getMaxWavesForAct,
-  LEGACY_SAVE_STORAGE_KEY,
   markGoetiaBossDefeated,
-  parseSavePayloadV2,
-  SAVE_STORAGE_KEY,
+  resolveArenaAndPillarCollisions,
   serializeSavePayloadV2,
   setDemonStatus,
   spawnWaveEnemies,
@@ -71,6 +73,8 @@ import {
   PlayerState,
   ProjectileState,
   RiftGate,
+  SavePayloadV2,
+  SyncStatus,
 } from './types';
 
 const _vec3A = new THREE.Vector3();
@@ -192,6 +196,9 @@ export class OssuaryEngine {
   private lowHpBarkShown = false;
   private saveStatusMessage: string | null = null;
   private saveStatusTimer = 0;
+  private syncStatus: SyncStatus = 'idle';
+  private lastSyncedAt: string | null = null;
+  private saveSeq = 0;
   private floatingDamages: FloatingDamage[] = [];
 
   // Juice & camera
@@ -518,9 +525,10 @@ export class OssuaryEngine {
 
     if (autostart) {
       this.startNewRun(initialAct);
+      void this.syncInitialStatusFromCloud();
     } else {
       this.setPhase('title');
-      this.hydrateCloudSaveIfMissing();
+      void this.hydrateCloudSaveOnBoot();
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -528,13 +536,44 @@ export class OssuaryEngine {
     this.scheduleNextFrame();
   }
 
-  private hydrateCloudSaveIfMissing(): void {
-    if (localStorage.getItem(SAVE_STORAGE_KEY)) return;
-    void fetchCloudSave().then((cloudSave) => {
-      if (!cloudSave || this.disposed) return;
-      localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(cloudSave));
-      this.emitHud(true);
-    });
+  private async syncInitialStatusFromCloud(): Promise<void> {
+    const localSave = loadLocalSave();
+    if (localSave) {
+      this.syncStatus = 'offline_local';
+    }
+    const res = await resolveCloudOrLocalSave(DEFAULT_SAVE_SLOT);
+    if (this.disposed) return;
+    if (res.source === 'cloud' && res.save) {
+      this.syncStatus = 'cloud_ok';
+      this.lastSyncedAt = res.save.updatedAt;
+    } else if (res.cloudReachable) {
+      this.syncStatus = localSave ? 'cloud_ok' : 'idle';
+    } else if (localSave) {
+      this.syncStatus = 'offline_local';
+    }
+    this.emitHud(true);
+  }
+
+  private async hydrateCloudSaveOnBoot(): Promise<void> {
+    const localSave = loadLocalSave();
+    this.syncStatus = localSave ? 'syncing' : 'idle';
+    this.emitHud(true);
+
+    const res = await resolveCloudOrLocalSave(DEFAULT_SAVE_SLOT);
+    if (this.disposed) return;
+
+    if (res.source === 'cloud' && res.save) {
+      this.syncStatus = 'cloud_ok';
+      this.lastSyncedAt = res.save.updatedAt;
+    } else if (res.cloudReachable) {
+      this.syncStatus = res.save ? 'cloud_ok' : 'idle';
+      this.lastSyncedAt = res.save?.updatedAt ?? null;
+    } else if (localSave) {
+      this.syncStatus = 'offline_local';
+    } else {
+      this.syncStatus = 'idle';
+    }
+    this.emitHud(true);
   }
 
   private initParticles(): void {
@@ -669,6 +708,7 @@ export class OssuaryEngine {
     });
     this.sound.playPhaseShift();
     this.enterAct(4, choiceBark);
+    this.saveProgress(true);
   }
 
   private enterAct(targetAct: ActNumber, overrideBark?: CombatBark): void {
@@ -733,12 +773,10 @@ export class OssuaryEngine {
     this.setPhase('playing');
   }
 
-  public continueSavedRun(): boolean {
-    const rawV2 = localStorage.getItem(SAVE_STORAGE_KEY);
-    const rawV1 = localStorage.getItem(LEGACY_SAVE_STORAGE_KEY);
-    const saved = parseSavePayloadV2(rawV2 ?? rawV1);
-    if (!saved) return false;
-
+  private applyLoadedSave(
+    saved: SavePayloadV2,
+    source: 'cloud' | 'local'
+  ): boolean {
     this.resetRunState(false, saved.act);
     this.act = saved.act;
     this.act3Choice = saved.act3Choice;
@@ -748,9 +786,6 @@ export class OssuaryEngine {
     this.player.trailHp = saved.player.hp;
     this.player.sealEnergy = saved.player.sealEnergy;
     this.player.sealCorruption = saved.player.sealCorruption;
-    this.gaap.active = saved.allies.gaapJoined;
-    this.paimon.active = saved.allies.paimonJoined;
-    this.belial.active = saved.allies.belialJoined;
     this.wave = saved.act1Progress.wave;
     this.kills = saved.act1Progress.kills;
     this.damageTaken = saved.act1Progress.damageTaken;
@@ -762,6 +797,33 @@ export class OssuaryEngine {
       alt.claimed = saved.act1Progress.claimedAltarIds.includes(alt.id);
     }
 
+    if (typeof saved.player.x === 'number' && typeof saved.player.z === 'number') {
+      this.player.x = saved.player.x;
+      this.player.z = saved.player.z;
+      resolveArenaAndPillarCollisions(
+        this.player,
+        ARENA_COLLIDERS,
+        this.riftGate,
+        this.altars
+      );
+    }
+    this.gaap.active = saved.allies.gaapJoined;
+    this.paimon.active = saved.allies.paimonJoined;
+    this.belial.active = saved.allies.belialJoined;
+    this.gaap.x = this.player.x - 2.2;
+    this.gaap.z = Math.min(13.5, this.player.z + 1.5);
+    this.paimon.x = this.player.x + 2.3;
+    this.paimon.z = Math.min(13.5, this.player.z + 1.6);
+    this.belial.x = this.player.x - 2.6;
+    this.belial.z = Math.max(-13.5, this.player.z - 1.2);
+
+    this.tokisakiRig.root.position.set(this.player.x, 0, this.player.z);
+    this.gaapRig.root.position.set(this.gaap.x, 0, this.gaap.z);
+    this.paimonRig.root.position.set(this.paimon.x, 0, this.paimon.z);
+    this.belialRig.root.position.set(this.belial.x, 0, this.belial.z);
+    this.camTarget.set(this.player.x, 0.85, this.player.z);
+    this.camPos.set(this.player.x + 11.5, 13.8, this.player.z + 12.2);
+
     this.clearEnemyVisuals();
     this.enemies = spawnWaveEnemies(this.wave, this.nextEnemyId, this.act);
     this.nextEnemyId += this.enemies.length + 2;
@@ -770,18 +832,90 @@ export class OssuaryEngine {
 
     this.victory = false;
     this.grimoireOpen = false;
+    const originTag = source === 'cloud' ? 'Nuvem' : 'Local';
     this.bark = {
       speaker: 'Tokisaki',
-      text: `${ACT_TITLES[this.act]} retomado (Corrupção ${this.player.sealCorruption}).`,
+      text: `${ACT_TITLES[this.act]} retomado via ${originTag} (Corrupção ${this.player.sealCorruption}).`,
       tone: 'cynical',
       ttl: 4.5,
     };
+    this.saveStatusMessage =
+      source === 'cloud' ? 'Save da nuvem carregado' : 'Save local carregado';
+    this.saveStatusTimer = 2.6;
     this.clearInputs();
     this.setPhase('playing');
     return true;
   }
 
-  public saveProgress(): void {
+  public continueSavedRun(): boolean {
+    const localSave = loadLocalSave();
+    if (!localSave) {
+      void this.loadSavedRun(true);
+      return false;
+    }
+    const ok = this.applyLoadedSave(localSave, 'local');
+    void this.loadSavedRun(true, true);
+    return ok;
+  }
+
+  public async loadSavedRun(
+    preferCloud = true,
+    silentIfLocalMatches = false
+  ): Promise<boolean> {
+    if (!preferCloud) {
+      const localSave = loadLocalSave();
+      if (!localSave) {
+        this.saveStatusMessage = 'Nenhum save encontrado';
+        this.saveStatusTimer = 2.2;
+        this.emitHud(true);
+        return false;
+      }
+      this.syncStatus = 'offline_local';
+      return this.applyLoadedSave(localSave, 'local');
+    }
+
+    const previousLocal = loadLocalSave();
+    this.syncStatus = 'syncing';
+    if (!silentIfLocalMatches) {
+      this.saveStatusMessage = 'Sincronizando...';
+      this.saveStatusTimer = 2.5;
+    }
+    this.emitHud(true);
+
+    const res = await resolveCloudOrLocalSave(DEFAULT_SAVE_SLOT);
+    if (this.disposed) return false;
+
+    if (!res.save) {
+      this.syncStatus = res.cloudReachable ? 'idle' : 'offline_local';
+      this.saveStatusMessage = 'Nenhum save encontrado';
+      this.saveStatusTimer = 2.4;
+      this.emitHud(true);
+      return false;
+    }
+
+    if (res.source === 'cloud') {
+      this.syncStatus = 'cloud_ok';
+      this.lastSyncedAt = res.save.updatedAt;
+      if (
+        silentIfLocalMatches &&
+        previousLocal &&
+        Date.parse(res.save.updatedAt) <= Date.parse(previousLocal.updatedAt)
+      ) {
+        this.emitHud(true);
+        return true;
+      }
+      return this.applyLoadedSave(res.save, 'cloud');
+    }
+
+    this.syncStatus = res.cloudReachable ? 'cloud_ok' : 'offline_local';
+    if (silentIfLocalMatches) {
+      this.emitHud(true);
+      return true;
+    }
+    return this.applyLoadedSave(res.save, 'local');
+  }
+
+  public saveProgress(silentAuto = false): void {
     const payload = serializeSavePayloadV2({
       act: this.act,
       act3Choice: this.act3Choice,
@@ -798,29 +932,47 @@ export class OssuaryEngine {
       altars: this.altars,
       goetia72: this.goetia72,
     });
-    localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
-    this.saveStatusMessage = 'Pacto JSON v2 salvo localmente';
-    this.saveStatusTimer = 2.5;
+    saveLocalImmediate(payload);
+    const seq = ++this.saveSeq;
+    this.syncStatus = 'syncing';
+    if (!silentAuto) {
+      this.saveStatusMessage = 'Sincronizando...';
+      this.saveStatusTimer = 2.6;
+    }
     this.emitHud(true);
 
-    void syncCloudSave(payload).then((synced) => {
-      if (!synced || this.disposed) return;
-      this.saveStatusMessage = 'Pacto salvo (Local + Cloud)';
-      this.saveStatusTimer = 2.6;
-      this.emitHud(true);
-      void sendGameEvent({
-        type: 'save_synced',
-        act: this.act,
-        label: `Save sincronizado (${ACT_TITLES[this.act]})`,
-        sealCorruption: this.player.sealCorruption,
-      });
+    void saveToCloud(payload, DEFAULT_SAVE_SLOT).then((result) => {
+      if (this.disposed || seq !== this.saveSeq) return;
+      if (result.ok) {
+        this.syncStatus = 'cloud_ok';
+        this.lastSyncedAt = result.updatedAt ?? payload.updatedAt;
+        if (!silentAuto) {
+          this.saveStatusMessage = 'Nuvem OK · Pacto salvo';
+          this.saveStatusTimer = 2.6;
+        }
+        this.emitHud(true);
+        void sendGameEvent({
+          type: 'save_synced',
+          act: this.act,
+          label: `Save sincronizado (${ACT_TITLES[this.act]})`,
+          sealCorruption: this.player.sealCorruption,
+        });
+      } else {
+        this.syncStatus = 'offline_local';
+        if (!silentAuto) {
+          this.saveStatusMessage = 'Salvo Local / Offline';
+          this.saveStatusTimer = 2.8;
+        }
+        this.emitHud(true);
+      }
     });
   }
 
   public resetAllProgress(): void {
-    localStorage.removeItem(SAVE_STORAGE_KEY);
-    localStorage.removeItem(LEGACY_SAVE_STORAGE_KEY);
-    void deleteCloudSave();
+    clearLocalSaves();
+    void deleteCloudSave(DEFAULT_SAVE_SLOT);
+    this.syncStatus = 'idle';
+    this.lastSyncedAt = null;
     this.saveStatusMessage = 'Progresso reiniciado';
     this.saveStatusTimer = 2.0;
     this.startNewRun(1);
@@ -1531,6 +1683,7 @@ export class OssuaryEngine {
         this.trauma = Math.min(1, this.trauma + 0.45);
         this.syncWorldInteractables();
         this.spawnBurst(this.riftGate.x, 1.8, this.riftGate.z, 28, 0.45, 0.25, 0.98, 7.0, 1.7);
+        this.saveProgress(true);
       }
       if (events.altarClaimed) {
         this.interactBuffered = 0;
@@ -1548,6 +1701,7 @@ export class OssuaryEngine {
           sealCorruption: this.player.sealCorruption,
         });
         this.syncWorldInteractables();
+        this.saveProgress(true);
         this.spawnBurst(
           events.altarClaimed.x,
           1.8,
@@ -1675,6 +1829,7 @@ export class OssuaryEngine {
           } else if (this.act === 4 && this.wave === 2) {
             this.bark = { ...TOKISAKI_BARKS.act4Boss, ttl: 5.8 };
           }
+          this.saveProgress(true);
         } else {
           this.goetia72 = markGoetiaBossDefeated(this.goetia72, this.act);
           if (this.act === 1 || this.act === 2) {
@@ -1691,6 +1846,7 @@ export class OssuaryEngine {
               label: `${ACT_TITLES[this.act]} concluído`,
               sealCorruption: this.player.sealCorruption,
             });
+            this.saveProgress(true);
             this.clearInputs();
             this.setPhase('act_clear');
             return;
@@ -1702,6 +1858,7 @@ export class OssuaryEngine {
               label: `${ACT_TITLES[3]} concluído`,
               sealCorruption: this.player.sealCorruption,
             });
+            this.saveProgress(true);
             this.clearInputs();
             this.setPhase('choice');
             return;
@@ -1719,6 +1876,7 @@ export class OssuaryEngine {
               label: `Desfecho: ${this.ending.title}`,
               sealCorruption: this.player.sealCorruption,
             });
+            this.saveProgress(true);
             this.sound.playEndingChime();
             this.clearInputs();
             this.setPhase('gameover');
@@ -2045,12 +2203,7 @@ export class OssuaryEngine {
     if (!force && this.disposed) return;
 
     const boss = this.enemies.find((e) => e.isBoss && !e.dead);
-    const hasSavedRun = Boolean(
-      parseSavePayloadV2(
-        localStorage.getItem(SAVE_STORAGE_KEY) ??
-          localStorage.getItem(LEGACY_SAVE_STORAGE_KEY)
-      )
-    );
+    const hasSavedRun = Boolean(loadLocalSave());
 
     const pactCount = this.goetia72.filter((d) => d.status === 'pact').length;
     const discoveredCount = this.goetia72.filter(
@@ -2090,6 +2243,8 @@ export class OssuaryEngine {
       bossShielded: Boolean(boss?.shieldActive),
       hasSavedRun,
       saveStatusMessage: this.saveStatusMessage,
+      syncStatus: this.syncStatus,
+      lastSyncedAt: this.lastSyncedAt,
       gaapActive: this.gaap.active,
       paimonActive: this.paimon.active,
       belialActive: this.belial.active,

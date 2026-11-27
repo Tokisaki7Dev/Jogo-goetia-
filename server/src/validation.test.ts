@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isValidSlotId,
+  validateCloudSaveEnvelope,
   validateGameEventInput,
   validateSavePayloadV2,
 } from './validation.js';
@@ -103,3 +104,54 @@ test('validateGameEventInput validates event types, bounds, and label length', (
     null
   );
 });
+
+test('validateCloudSaveEnvelope validates { slotId, data } body with updatedAt and player position', () => {
+  const validEnvelope = validateCloudSaveEnvelope({
+    slotId: 'default',
+    data: {
+      schemaVersion: 2,
+      savedAt: '2026-11-26T18:00:00.000Z',
+      updatedAt: '2026-11-26T18:05:00.000Z',
+      act: 2,
+      act3Choice: null,
+      endingId: null,
+      player: {
+        hp: 108,
+        maxHp: 120,
+        sealEnergy: 75,
+        sealCorruption: 3,
+        x: -4.5,
+        z: 2.25,
+      },
+      allies: {
+        gaapJoined: true,
+        paimonJoined: true,
+        belialJoined: false,
+      },
+      goetia72Overrides: { 9: 'pact', 33: 'pact' },
+      act1Progress: {
+        wave: 2,
+        kills: 15,
+        damageTaken: 30,
+        elapsedSeconds: 120,
+        riftUnlocked: true,
+        claimedAltarIds: [],
+      },
+    },
+  });
+
+  assert.ok(validEnvelope);
+  assert.equal(validEnvelope.slotId, 'default');
+  assert.equal(validEnvelope.data.updatedAt, '2026-11-26T18:05:00.000Z');
+  assert.equal(validEnvelope.data.player.x, -4.5);
+  assert.equal(validEnvelope.data.player.z, 2.25);
+
+  assert.equal(
+    validateCloudSaveEnvelope({
+      slotId: '../bad',
+      data: validEnvelope.data,
+    }),
+    null
+  );
+});
+

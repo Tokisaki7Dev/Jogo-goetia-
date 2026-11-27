@@ -1,13 +1,16 @@
 import React from 'react';
+import { SyncStatus } from '../game/types';
 
 interface TitleScreenProps {
   hasSavedRun: boolean;
+  syncStatus: SyncStatus;
   onStartNew: () => void;
   onContinue: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   hasSavedRun,
+  syncStatus,
   onStartNew,
   onContinue,
 }) => {
@@ -137,7 +140,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             Despertar na Cinza
           </button>
 
-          {hasSavedRun && (
+          {(hasSavedRun || syncStatus === 'cloud_ok') && (
             <button
               type="button"
               onClick={(e) => {
@@ -150,6 +153,27 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </button>
           )}
         </div>
+
+        {syncStatus !== 'idle' && (
+          <div className="mt-4 inline-flex items-center gap-2 text-xs tracking-wider uppercase text-[#c9b8a6] hud-text-shadow">
+            <span
+              className={`inline-block w-2 h-2 ${
+                syncStatus === 'syncing'
+                  ? 'bg-[#38bdf8] animate-pulse'
+                  : syncStatus === 'cloud_ok'
+                  ? 'bg-[#34d399]'
+                  : 'bg-[#f59e0b]'
+              }`}
+            />
+            <span>
+              {syncStatus === 'syncing'
+                ? 'Sincronizando...'
+                : syncStatus === 'cloud_ok'
+                ? 'Nuvem OK'
+                : 'Salvo Local / Offline'}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Single flat control-hint line in bottom safe margin */}

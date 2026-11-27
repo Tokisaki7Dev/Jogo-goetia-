@@ -18,7 +18,10 @@ export function createApiApp(options: ServerAppOptions = {}): Express {
 
   const allowedOrigins = new Set(
     (options.allowedOrigins ??
-      (process.env.CLIENT_ORIGIN || 'http://localhost:3000')
+      (
+        process.env.CLIENT_ORIGIN ||
+        'http://localhost:3000,https://reviewvex.site,https://www.reviewvex.site'
+      )
         .split(',')
         .map((origin) => origin.trim())
         .filter(Boolean))
@@ -47,8 +50,10 @@ export function createApiApp(options: ServerAppOptions = {}): Express {
     next();
   });
 
+  const savesRouter = createSavesRouter(saveDataDir);
   app.use('/api/health', createHealthRouter());
-  app.use('/api/saves', createSavesRouter(saveDataDir));
+  app.use('/api/save', savesRouter);
+  app.use('/api/saves', savesRouter);
   app.use('/api/events', createEventsRouter());
 
   return app;
