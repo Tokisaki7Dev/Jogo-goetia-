@@ -1,5 +1,5 @@
 import React from 'react';
-import { Act3Choice, HudSnapshot } from '../game/types';
+import { Act3Choice, GraphicsQuality, HudSnapshot } from '../game/types';
 
 interface GameModalProps {
   hud: HudSnapshot;
@@ -7,8 +7,15 @@ interface GameModalProps {
   onRestart: () => void;
   onAdvanceAct: () => void;
   onSelectChoice: (choice: Act3Choice) => void;
+  onSetQuality: (quality: GraphicsQuality) => void;
   onTitle: () => void;
 }
+
+const QUALITY_OPTIONS: Array<{ id: GraphicsQuality; label: string; hint: string }> = [
+  { id: 'low', label: 'Baixa', hint: 'FPS Mobile' },
+  { id: 'medium', label: 'Média', hint: 'Equilibrado' },
+  { id: 'high', label: 'Alta', hint: 'Diablo IV' },
+];
 
 export const GameModal: React.FC<GameModalProps> = ({
   hud,
@@ -16,6 +23,7 @@ export const GameModal: React.FC<GameModalProps> = ({
   onRestart,
   onAdvanceAct,
   onSelectChoice,
+  onSetQuality,
   onTitle,
 }) => {
   if (
@@ -117,7 +125,7 @@ export const GameModal: React.FC<GameModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#070508]/85 px-4 overflow-y-auto py-6">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#070508]/85 px-4 overflow-y-auto pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <div className="w-full max-w-md bg-[#130e12] border border-[#8b5e34] p-6 sm:p-7 shadow-[0_18px_48px_rgba(0,0,0,0.95)]">
         <p className="text-[11px] font-bold tracking-[0.22em] uppercase text-[#b58952] mb-1">
           {isVictory && hud.ending ? hud.ending.subtitle : hud.actTitle}
@@ -178,6 +186,36 @@ export const GameModal: React.FC<GameModalProps> = ({
             </div>
           </div>
         </div>
+
+        {isPaused && (
+          <div className="mb-5 p-3 bg-[#0c090c] border border-[#4a3524]">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-[#b58952]">
+                Qualidade Gráfica 3D
+              </span>
+              <span className="text-[10px] text-[#9b8d7e]">
+                {QUALITY_OPTIONS.find((o) => o.id === hud.graphicsQuality)?.hint}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {QUALITY_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`pause-quality-${opt.id}`}
+                  onClick={() => onSetQuality(opt.id)}
+                  className={`py-1.5 text-xs font-display font-bold uppercase tracking-wider border cursor-pointer ${
+                    hud.graphicsQuality === opt.id
+                      ? 'bg-[#7f1d1d] border-[#d4a36a] text-[#fff1f2]'
+                      : 'bg-[#171115] border-[#3d2a1d] text-[#a89b8d] hover:text-[#f3ebe0]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Actions */}
         <div className="flex flex-col gap-2.5">

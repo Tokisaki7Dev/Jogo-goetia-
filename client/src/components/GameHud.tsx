@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FloatingDamage, HudSnapshot } from '../game/types';
+import { CompanionId, FloatingDamage, HudSnapshot } from '../game/types';
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -16,7 +16,57 @@ interface GameHudProps {
   onSeal: () => void;
   onSynergy: () => void;
   onEclipse: () => void;
+  onBloodPact: () => void;
+  onCycleSynergy: () => void;
+  onTriggerSelectedSynergy: () => void;
   onInteract: () => void;
+}
+
+const SYNERGY_META: Record<
+  CompanionId,
+  {
+    allyLabel: string;
+    shortSkill: string;
+    cost: number;
+    maxCooldown: number;
+    readyClasses: string;
+    dimClasses: string;
+    accentHex: string;
+  }
+> = {
+  gaap: {
+    allyLabel: 'Gaap',
+    shortSkill: 'Fenda',
+    cost: 40,
+    maxCooldown: 6.0,
+    readyClasses: 'bg-[#0c263d]/94 border-[#38bdf8] text-[#e0f2fe]',
+    dimClasses: 'bg-[#0f1722]/88 border-[#1e3a5f] text-[#7c9bb5]',
+    accentHex: '#38bdf8',
+  },
+  paimon: {
+    allyLabel: 'Paimon',
+    shortSkill: 'Eclipse',
+    cost: 45,
+    maxCooldown: 7.5,
+    readyClasses: 'bg-[#36240c]/94 border-[#facc15] text-[#fef3c7]',
+    dimClasses: 'bg-[#1a140d]/88 border-[#5c4318] text-[#9c8760]',
+    accentHex: '#facc15',
+  },
+  belial: {
+    allyLabel: 'Belial',
+    shortSkill: 'Sangue',
+    cost: 38,
+    maxCooldown: 5.5,
+    readyClasses: 'bg-[#3a1019]/94 border-[#fb7185] text-[#ffe4e6]',
+    dimClasses: 'bg-[#1d0c11]/88 border-[#6e2135] text-[#a66b78]',
+    accentHex: '#fb7185',
+  },
+};
+
+function formatCooldownSeconds(ratio: number, maxSeconds: number): string {
+  const rem = ratio * maxSeconds;
+  if (rem <= 0.05) return '';
+  return rem < 1 ? `${rem.toFixed(1)}` : `${Math.ceil(rem)}s`;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -34,9 +84,13 @@ export const GameHud: React.FC<GameHudProps> = ({
   onSeal,
   onSynergy,
   onEclipse,
+  onBloodPact,
+  onCycleSynergy,
+  onTriggerSelectedSynergy,
   onInteract,
 }) => {
   const [touchMode, setTouchMode] = useState(false);
+  const [stickActive, setStickActive] = useState(false);
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
   const joystickRef = useRef<HTMLDivElement | null>(null);
   const activeStickPointerId = useRef<number | null>(null);
@@ -75,6 +129,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   const resetStick = () => {
     activeStickPointerId.current = null;
+    setStickActive(false);
     setKnobOffset({ x: 0, y: 0 });
     onTouchMove(0, 0);
   };
@@ -90,11 +145,30 @@ export const GameHud: React.FC<GameHudProps> = ({
     hud.gaapActive && hud.sealEnergy >= 40 && hud.synergyCooldownRatio <= 0.01;
   const eclipseReady =
     hud.paimonActive && hud.sealEnergy >= 45 && hud.eclipseCooldownRatio <= 0.01;
+  const bloodPactReady =
+    hud.belialActive && hud.sealEnergy >= 38 && hud.bloodPactCooldownRatio <= 0.01;
   const dashReady = hud.dashCooldownRatio <= 0.01;
   const lowHp = hud.hp > 0 && hud.hp <= hud.maxHp * 0.32;
 
+  const selectedAlly: CompanionId =
+    hud.activeSynergyAlly === 'paimon' && hud.paimonActive
+      ? 'paimon'
+      : hud.activeSynergyAlly === 'belial' && hud.belialActive
+      ? 'belial'
+      : 'gaap';
+  const selectedMeta = SYNERGY_META[selectedAlly];
+  const selectedCooldownRatio =
+    selectedAlly === 'paimon'
+      ? hud.eclipseCooldownRatio
+      : selectedAlly === 'belial'
+      ? hud.bloodPactCooldownRatio
+      : hud.synergyCooldownRatio;
+  const selectedReady =
+    hud.sealEnergy >= selectedMeta.cost && selectedCooldownRatio <= 0.01;
+  const hasMultipleAllies = hud.paimonActive || hud.belialActive;
+
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none overflow-hidden">
+    <div className="fixed inset-0 z-10 pointer-events-none overflow-hidden select-none">
       {lowHp && (
         <div
           className="absolute inset-0"
@@ -127,8 +201,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         ) : null
       )}
 
-      {/* TOP-LEFT: Tokisaki Vitality, Seal Energy, SealCorruption & Gaap Companion */}
-      <div className="absolute top-3 left-3 sm:top-4 sm:left-4 flex items-start gap-2 sm:gap-3">
+      {/* TOP-LEFT: Tokisaki Vitality, Seal Energy, SealCorruption & Companions */}
+      <div className="absolute safe-top safe-left sm:top-4 sm:left-4 flex items-start gap-2 sm:gap-3">
         <div
           className="relative flex flex-col items-center justify-center w-11 h-11 sm:w-16 sm:h-16 bg-[#130e12]/90 border border-[#7c5632] shadow-[0_4px_14px_rgba(0,0,0,0.85)]"
           title="Corrupção do Selo (SealCorruption)"
@@ -167,7 +241,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </span>
         </div>
 
-        <div className="flex flex-col gap-1 sm:gap-1.5 w-[114px] sm:w-[228px]">
+        <div className="flex flex-col gap-1 sm:gap-1.5 w-[112px] sm:w-[228px]">
           <div className="flex items-baseline justify-between">
             <span className="font-display text-[10px] sm:text-xs font-bold tracking-[0.12em] uppercase text-[#e7d7c1] hud-text-shadow">
               Tokisaki
@@ -232,7 +306,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* TOP-CENTER: Boss Health Bar */}
       {hud.bossName && (
-        <div className="absolute top-[86px] sm:top-3 left-1/2 -translate-x-1/2 w-[min(390px,78vw)] flex flex-col items-center">
+        <div className="absolute top-[calc(max(0.75rem,env(safe-area-inset-top))+78px)] sm:top-3 left-1/2 -translate-x-1/2 w-[min(390px,78vw)] flex flex-col items-center">
           <div className="flex items-center gap-2 mb-1">
             <span className="font-display text-[10px] sm:text-xs font-bold tracking-[0.14em] uppercase text-[#f5d0a9] hud-text-shadow text-center">
               {hud.bossName}
@@ -244,7 +318,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
             {hud.bossShielded && (
               <span className="px-1.5 py-0.5 bg-[#2b140d]/95 border border-[#fb923c] text-[9px] font-bold text-[#fed7aa] uppercase">
-                Barricada (Q/E)
+                Barricada (Q/E/X)
               </span>
             )}
           </div>
@@ -263,7 +337,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* TOP-RIGHT: Act, Wave Counter, Grimoire Button & Compact Utility Actions */}
-      <div className="absolute top-3 right-3 sm:top-4 sm:right-4 flex flex-col items-end gap-1.5">
+      <div className="absolute safe-top safe-right sm:top-4 sm:right-4 flex flex-col items-end gap-1.5">
         <div className="flex flex-col-reverse sm:flex-row items-end sm:items-center gap-1 sm:gap-1.5 pointer-events-auto">
           <div className="flex items-center gap-1">
             <div
@@ -387,7 +461,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               type="button"
               tabIndex={-1}
               aria-label="Pausar jogo"
-              title="Pausar [Esc]"
+              title="Pausar e Opções Gráficas [Esc]"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onPause();
@@ -417,7 +491,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               <span
                 className={`inline-block w-1.5 h-1.5 ${
                   hud.syncStatus === 'syncing'
-                    ? 'bg-[#38bdf8] animate-pulse'
+                    ? 'bg-[#38bdf8]'
                     : hud.syncStatus === 'cloud_ok'
                     ? 'bg-[#34d399]'
                     : 'bg-[#f59e0b]'
@@ -446,8 +520,12 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* BOTTOM-CENTER: Interact Prompt + Dialogue Bark + Desktop Skill Bar */}
       <div
-        className={`absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 w-[min(880px,96vw)] ${
-          touchMode ? (hud.paimonActive ? 'bottom-40' : 'bottom-36') : 'bottom-3'
+        className={`absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 w-[min(940px,96vw)] ${
+          touchMode
+            ? hasMultipleAllies
+              ? 'bottom-[calc(max(1rem,env(safe-area-inset-bottom))+144px)]'
+              : 'bottom-[calc(max(1rem,env(safe-area-inset-bottom))+130px)]'
+            : 'bottom-3'
         }`}
       >
         {hud.nearbyPrompt && (
@@ -525,7 +603,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 onDash();
               }}
               className={`relative overflow-hidden flex items-center gap-2 px-3 py-1.5 bg-[#171115]/95 border text-left cursor-pointer ${
-                dashReady ? 'border-[#7c5632] hover:border-[#c8965a]' : 'border-[#3d2e29] opacity-70'
+                dashReady ? 'border-[#7c5632] hover:border-[#c8965a]' : 'border-[#3d2e29] opacity-75'
               }`}
             >
               {!dashReady && (
@@ -552,7 +630,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               className={`relative overflow-hidden flex items-center gap-2 px-3 py-1.5 bg-[#19101c]/95 border text-left cursor-pointer ${
                 sealReady
                   ? 'border-[#a855f7] hover:border-[#d8b4fe]'
-                  : 'border-[#4a2b52] opacity-70'
+                  : 'border-[#4a2b52] opacity-75'
               }`}
             >
               {hud.sealCooldownRatio > 0 && (
@@ -579,7 +657,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               className={`relative overflow-hidden flex items-center gap-2 px-3 py-1.5 bg-[#0f1822]/95 border text-left cursor-pointer ${
                 synergyReady
                   ? 'border-[#38bdf8] hover:border-[#bae6fd]'
-                  : 'border-[#1e3a5f] opacity-70'
+                  : 'border-[#1e3a5f] opacity-75'
               }`}
             >
               {hud.synergyCooldownRatio > 0 && (
@@ -607,7 +685,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 className={`relative overflow-hidden flex items-center gap-2 px-3 py-1.5 bg-[#20160b]/95 border text-left cursor-pointer ${
                   eclipseReady
                     ? 'border-[#facc15] hover:border-[#fef08a]'
-                    : 'border-[#5c4318] opacity-70'
+                    : 'border-[#5c4318] opacity-75'
                 }`}
               >
                 {hud.eclipseCooldownRatio > 0 && (
@@ -624,6 +702,35 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </span>
               </button>
             )}
+
+            {hud.belialActive && (
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onBloodPact();
+                }}
+                className={`relative overflow-hidden flex items-center gap-2 px-3 py-1.5 bg-[#240d14]/95 border text-left cursor-pointer ${
+                  bloodPactReady
+                    ? 'border-[#fb7185] hover:border-[#fecdd3]'
+                    : 'border-[#6e2135] opacity-75'
+                }`}
+              >
+                {hud.bloodPactCooldownRatio > 0 && (
+                  <div
+                    className="absolute inset-0 bg-[#09070a]/75"
+                    style={{ height: `${Math.round(hud.bloodPactCooldownRatio * 100)}%` }}
+                  />
+                )}
+                <span className="relative text-[10px] font-bold px-1.5 py-0.5 bg-[#3d111d] text-[#fecdd3] border border-[#e11d48]">
+                  X
+                </span>
+                <span className="relative text-xs font-semibold text-[#ffe4e6]">
+                  Pacto Sangue · 38
+                </span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -631,12 +738,16 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* MOBILE / IPHONE TOUCH CONTROLS */}
       {touchMode && (
         <>
+          {/* Left Virtual Isometric Joystick */}
           <div
             ref={joystickRef}
             data-testid="touch-joystick"
+            onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
               e.stopPropagation();
+              e.preventDefault();
               activeStickPointerId.current = e.pointerId;
+              setStickActive(true);
               e.currentTarget.setPointerCapture(e.pointerId);
               updateStick(e.clientX, e.clientY);
             }}
@@ -647,101 +758,216 @@ export const GameHud: React.FC<GameHudProps> = ({
             }}
             onPointerUp={resetStick}
             onPointerCancel={resetStick}
-            className="pointer-events-auto absolute bottom-5 left-4 w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#120d11]/82 border-2 border-[#7c5632]/85 flex items-center justify-center touch-none"
+            className={`pointer-events-auto absolute safe-bottom safe-left w-28 h-28 rounded-full bg-[#120d11]/82 border-2 flex items-center justify-center touch-none select-none shadow-[0_6px_22px_rgba(0,0,0,0.85)] ${
+              stickActive ? 'border-[#d4a36a]' : 'border-[#7c5632]/85'
+            }`}
           >
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border border-[#5a3d24] flex items-center justify-center">
+            {/* Cardinal directional guides */}
+            <span className="absolute top-1.5 left-1/2 -translate-x-1/2 w-[1px] h-2 bg-[#7c5632]/70" />
+            <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 w-[1px] h-2 bg-[#7c5632]/70" />
+            <span className="absolute left-1.5 top-1/2 -translate-y-1/2 h-[1px] w-2 bg-[#7c5632]/70" />
+            <span className="absolute right-1.5 top-1/2 -translate-y-1/2 h-[1px] w-2 bg-[#7c5632]/70" />
+
+            <div className="w-12 h-12 rounded-full border border-[#5a3d24]/90 flex items-center justify-center">
               <div
                 style={{
                   transform: `translate3d(${knobOffset.x}px, ${knobOffset.y}px, 0)`,
                 }}
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#8a5d32] border border-[#e3c398] shadow-md"
+                className={`w-9 h-9 rounded-full border shadow-md ${
+                  stickActive
+                    ? 'bg-[#b37b42] border-[#fde68a]'
+                    : 'bg-[#8a5d32] border-[#e3c398]'
+                }`}
               />
             </div>
           </div>
 
-          {hud.paimonActive && (
-            <button
-              type="button"
-              aria-label="Veredito do Eclipse Sinergia"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onEclipse();
-              }}
-              className={`pointer-events-auto absolute bottom-[96px] right-4 px-3 py-1.5 rounded-full border-2 text-[10px] font-display font-bold uppercase tracking-wider ${
-                eclipseReady
-                  ? 'bg-[#36240c]/92 border-[#facc15] text-[#fef3c7]'
-                  : 'bg-[#1a140d]/85 border-[#5c4318] text-[#9c8760]'
-              }`}
-            >
-              Eclipse · 45
-            </button>
-          )}
+          {/* Right Thumb Cluster: Ally Switcher + Arc of Action Buttons */}
+          <div className="pointer-events-auto absolute safe-bottom safe-right flex flex-col items-end gap-2 touch-none select-none">
+            {hasMultipleAllies && (
+              <button
+                type="button"
+                data-testid="touch-cycle-synergy"
+                aria-label="Alternar Sinergia de Aliado"
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  onCycleSynergy();
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-[#140f16]/94 active:bg-[#231926] border border-[#8c6239] text-[10px] font-display font-bold uppercase tracking-wider text-[#f3e8d8] touch-none select-none shadow-[0_4px_12px_rgba(0,0,0,0.85)]"
+              >
+                <span className="text-[#c8b8a4]">Aliado:</span>
+                <span
+                  className={
+                    selectedAlly === 'gaap'
+                      ? 'text-[#7dd3fc]'
+                      : selectedAlly === 'paimon'
+                      ? 'text-[#fde047]'
+                      : 'text-[#fda4af]'
+                  }
+                >
+                  {selectedMeta.allyLabel}
+                </span>
+                <span className="flex items-center gap-0.5 ml-0.5">
+                  <span
+                    className={`w-1.5 h-1.5 ${
+                      selectedAlly === 'gaap' ? 'bg-[#38bdf8]' : 'bg-[#3c4a5c]'
+                    }`}
+                  />
+                  {hud.paimonActive && (
+                    <span
+                      className={`w-1.5 h-1.5 ${
+                        selectedAlly === 'paimon' ? 'bg-[#facc15]' : 'bg-[#5c4a24]'
+                      }`}
+                    />
+                  )}
+                  {hud.belialActive && (
+                    <span
+                      className={`w-1.5 h-1.5 ${
+                        selectedAlly === 'belial' ? 'bg-[#fb7185]' : 'bg-[#5c2533]'
+                      }`}
+                    />
+                  )}
+                </span>
+                <span className="text-[9px] text-[#d4a36a] border-l border-[#5a3e24] pl-1.5">
+                  Trocar
+                </span>
+              </button>
+            )}
 
-          <div className="pointer-events-auto absolute bottom-5 right-4 flex items-end gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              aria-label="Esquiva Sombria"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onDash();
-              }}
-              className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 flex flex-col items-center justify-center text-[9px] sm:text-[10px] font-bold uppercase ${
-                dashReady
-                  ? 'bg-[#1f1821]/92 border-[#9a6b38] text-[#f3e8d8]'
-                  : 'bg-[#120e14]/85 border-[#4a3728] text-[#8a7a6d]'
-              }`}
-            >
-              Dash
-            </button>
+            <div className="flex items-end gap-2">
+              {/* Dash */}
+              <button
+                type="button"
+                data-testid="touch-dash"
+                aria-label="Esquiva Sombria"
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  onDash();
+                }}
+                className={`relative overflow-hidden w-12 h-12 rounded-full border-2 flex flex-col items-center justify-center text-[9px] font-bold uppercase touch-none select-none ${
+                  dashReady
+                    ? 'bg-[#1f1821]/94 border-[#9a6b38] text-[#f3e8d8]'
+                    : 'bg-[#120e14]/88 border-[#4a3728] text-[#9b8c80]'
+                }`}
+              >
+                {!dashReady && (
+                  <span
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      background: `conic-gradient(rgba(8,6,10,0.82) ${Math.round(
+                        hud.dashCooldownRatio * 360
+                      )}deg, transparent 0deg)`,
+                    }}
+                  />
+                )}
+                <span className="relative z-10 leading-none">
+                  {dashReady
+                    ? 'Dash'
+                    : formatCooldownSeconds(hud.dashCooldownRatio, 0.85)}
+                </span>
+              </button>
 
-            <button
-              type="button"
-              aria-label="Fenda Abissal Sinergia"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onSynergy();
-              }}
-              className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full border-2 flex flex-col items-center justify-center text-[9px] sm:text-[10px] font-bold uppercase ${
-                synergyReady
-                  ? 'bg-[#0c263d]/92 border-[#38bdf8] text-[#e0f2fe]'
-                  : 'bg-[#0f1722]/85 border-[#1e3a5f] text-[#7c9bb5]'
-              }`}
-            >
-              <span>Fenda</span>
-              <span className="text-[8px] sm:text-[9px] opacity-80">40</span>
-            </button>
+              {/* Active Companion Synergy (Cycles Gaap -> Paimon -> Belial) */}
+              <button
+                type="button"
+                data-testid="touch-synergy-active"
+                aria-label={`Sinergia ${selectedMeta.allyLabel}: ${selectedMeta.shortSkill}`}
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  onTriggerSelectedSynergy();
+                }}
+                className={`relative overflow-hidden w-14 h-14 rounded-full border-2 flex flex-col items-center justify-center text-[9px] font-bold uppercase touch-none select-none ${
+                  selectedReady
+                    ? selectedMeta.readyClasses
+                    : selectedMeta.dimClasses
+                }`}
+              >
+                {selectedCooldownRatio > 0.01 && (
+                  <span
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      background: `conic-gradient(rgba(8,6,10,0.84) ${Math.round(
+                        selectedCooldownRatio * 360
+                      )}deg, transparent 0deg)`,
+                    }}
+                  />
+                )}
+                <span className="relative z-10 leading-tight">
+                  {selectedCooldownRatio > 0.01
+                    ? formatCooldownSeconds(
+                        selectedCooldownRatio,
+                        selectedMeta.maxCooldown
+                      )
+                    : selectedMeta.shortSkill}
+                </span>
+                <span className="relative z-10 text-[8px] opacity-85 leading-none mt-0.5 tabular-nums">
+                  {selectedMeta.allyLabel} · {selectedMeta.cost}
+                </span>
+              </button>
 
-            <button
-              type="button"
-              aria-label="Expurgo do Selo"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onSeal();
-              }}
-              className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full border-2 flex flex-col items-center justify-center text-[9px] sm:text-[10px] font-bold uppercase ${
-                sealReady
-                  ? 'bg-[#4c1d95]/90 border-[#d8b4fe] text-[#faf5ff]'
-                  : 'bg-[#1a1021]/85 border-[#581c87] text-[#9b7fb0]'
-              }`}
-            >
-              <span>Selo</span>
-              <span className="text-[8px] sm:text-[9px] opacity-80">35</span>
-            </button>
+              {/* Seal Expunge */}
+              <button
+                type="button"
+                data-testid="touch-seal"
+                aria-label="Expurgo do Selo"
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  onSeal();
+                }}
+                className={`relative overflow-hidden w-14 h-14 rounded-full border-2 flex flex-col items-center justify-center text-[9px] font-bold uppercase touch-none select-none ${
+                  sealReady
+                    ? 'bg-[#4c1d95]/92 border-[#d8b4fe] text-[#faf5ff]'
+                    : 'bg-[#1a1021]/88 border-[#581c87] text-[#a689bd]'
+                }`}
+              >
+                {hud.sealCooldownRatio > 0.01 && (
+                  <span
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      background: `conic-gradient(rgba(8,6,10,0.84) ${Math.round(
+                        hud.sealCooldownRatio * 360
+                      )}deg, transparent 0deg)`,
+                    }}
+                  />
+                )}
+                <span className="relative z-10 leading-tight">
+                  {hud.sealCooldownRatio > 0.01
+                    ? formatCooldownSeconds(hud.sealCooldownRatio, 3.2)
+                    : 'Selo'}
+                </span>
+                <span className="relative z-10 text-[8px] opacity-85 leading-none mt-0.5 tabular-nums">
+                  35
+                </span>
+              </button>
 
-            <button
-              type="button"
-              aria-label="Ataque Básico"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onAttack();
-              }}
-              className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#7f1d1d]/92 active:bg-[#991b1b] border-2 border-[#d4a36a] text-[#fff1f2] font-display font-bold text-[11px] sm:text-xs tracking-widest uppercase shadow-[0_4px_16px_rgba(0,0,0,0.85)]"
-            >
-              Golpe
-            </button>
+              {/* Primary Strike */}
+              <button
+                type="button"
+                data-testid="touch-attack"
+                aria-label="Ataque Básico"
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  onAttack();
+                }}
+                className="w-16 h-16 rounded-full bg-[#7f1d1d]/94 active:bg-[#991b1b] border-2 border-[#d4a36a] text-[#fff1f2] font-display font-bold text-[11px] tracking-widest uppercase shadow-[0_4px_16px_rgba(0,0,0,0.85)] touch-none select-none"
+              >
+                Golpe
+              </button>
+            </div>
           </div>
         </>
       )}
     </div>
   );
 };
+

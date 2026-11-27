@@ -62,9 +62,9 @@ export const GrimoireModal: React.FC<GrimoireModalProps> = ({
     <div
       role="dialog"
       aria-label="Grimório Ars Goetia 72"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#070508]/88 p-3 sm:p-6"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#070508]/88 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
     >
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-[#120d11] border border-[#8b5e34] shadow-[0_20px_60px_rgba(0,0,0,0.95)] overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[90dvh] flex flex-col bg-[#120d11] border border-[#8b5e34] shadow-[0_20px_60px_rgba(0,0,0,0.95)] overflow-hidden">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3.5 bg-[#191217] border-b border-[#5a3d24]">
           <div>

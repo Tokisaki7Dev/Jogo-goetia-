@@ -78,6 +78,36 @@ export interface EnemyRig {
   limbB: THREE.Object3D;
 }
 
+const _sharedGeos = new Map<string, THREE.BufferGeometry>();
+
+function cachedGeo<T extends THREE.BufferGeometry>(
+  key: string,
+  factory: () => T
+): T {
+  let g = _sharedGeos.get(key) as T | undefined;
+  if (!g) {
+    g = factory();
+    g.userData.__shared = true;
+    _sharedGeos.set(key, g);
+  }
+  return g;
+}
+
+export function disposeGroupResources(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry && !mesh.geometry.userData?.__shared) {
+      mesh.geometry.dispose();
+    }
+    const mat = mesh.material;
+    if (Array.isArray(mat)) {
+      mat.forEach((m) => m.dispose());
+    } else if (mat) {
+      mat.dispose();
+    }
+  });
+}
+
 export function buildTokisakiModel(
   shadowTex: THREE.Texture,
   bronzeBump: THREE.Texture
@@ -86,11 +116,11 @@ export function buildTokisakiModel(
 
   // Contact shadow disc
   const shadowPlane = new THREE.Mesh(
-    new THREE.CircleGeometry(0.75, 24),
+    cachedGeo('shadow-075', () => new THREE.CircleGeometry(0.75, 24)),
     new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.62,
       depthWrite: false,
     })
   );
@@ -101,16 +131,18 @@ export function buildTokisakiModel(
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  // Materials with deliberate roughness/metalness contrast
+  // Materials with deliberate roughness/metalness contrast & IBL catchlights
   const coatMat = new THREE.MeshStandardMaterial({
-    color: 0x1a1820,
-    roughness: 0.85,
-    metalness: 0.08,
+    color: 0x17141d,
+    roughness: 0.84,
+    metalness: 0.1,
+    envMapIntensity: 0.85,
   });
   const leatherMat = new THREE.MeshStandardMaterial({
-    color: 0x2b201c,
-    roughness: 0.62,
-    metalness: 0.15,
+    color: 0x2b1e1a,
+    roughness: 0.58,
+    metalness: 0.18,
+    envMapIntensity: 1.0,
   });
   const skinMat = new THREE.MeshStandardMaterial({
     color: 0xc9b5a6,
@@ -125,29 +157,31 @@ export function buildTokisakiModel(
   const sealVeinMat = new THREE.MeshStandardMaterial({
     color: 0x2a1426,
     emissive: 0x9b1c4e,
-    emissiveIntensity: 1.2,
-    roughness: 0.35,
-    metalness: 0.55,
+    emissiveIntensity: 1.35,
+    roughness: 0.3,
+    metalness: 0.6,
   });
   const sealRingMat = new THREE.MeshStandardMaterial({
-    color: 0x9e7844,
+    color: 0xb08448,
     emissive: 0xc8235d,
-    emissiveIntensity: 1.8,
-    roughness: 0.22,
-    metalness: 0.88,
+    emissiveIntensity: 1.9,
+    roughness: 0.2,
+    metalness: 0.92,
     bumpMap: bronzeBump,
-    bumpScale: 0.02,
+    bumpScale: 0.025,
+    envMapIntensity: 1.45,
   });
   const bladeMat = new THREE.MeshStandardMaterial({
-    color: 0x625a58,
-    roughness: 0.32,
-    metalness: 0.86,
+    color: 0x7c7270,
+    roughness: 0.26,
+    metalness: 0.9,
     bumpMap: bronzeBump,
     bumpScale: 0.03,
+    envMapIntensity: 1.5,
   });
 
   // Legs (bottom-center grounded)
-  const legGeo = new THREE.CapsuleGeometry(0.11, 0.44, 6, 10);
+  const legGeo = cachedGeo('leg-tokisaki', () => new THREE.CapsuleGeometry(0.11, 0.44, 6, 10));
   const leftLeg = new THREE.Mesh(legGeo, leatherMat);
   leftLeg.position.set(-0.16, 0.34, 0);
   leftLeg.castShadow = true;
@@ -316,11 +350,11 @@ export function buildEnemyModel(
     archetype === 'architect';
   const shadowSize = isLargeBoss ? 1.45 : archetype === 'sentinel' ? 1.0 : 0.75;
   const shadowPlane = new THREE.Mesh(
-    new THREE.CircleGeometry(shadowSize, 20),
+    cachedGeo(`shadow-${shadowSize}`, () => new THREE.CircleGeometry(shadowSize, 20)),
     new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.56,
       depthWrite: false,
     })
   );
@@ -343,7 +377,7 @@ export function buildEnemyModel(
     depthWrite: false,
   });
   const telegraphRing = new THREE.Mesh(
-    new THREE.RingGeometry(ringRadius * 0.78, ringRadius, 28),
+    cachedGeo(`tele-${ringRadius}`, () => new THREE.RingGeometry(ringRadius * 0.78, ringRadius, 28)),
     telegraphMat
   );
   telegraphRing.rotation.x = -Math.PI / 2;
@@ -351,7 +385,7 @@ export function buildEnemyModel(
   root.add(telegraphRing);
 
   const shieldHalo = new THREE.Mesh(
-    new THREE.TorusGeometry(1.45, 0.08, 8, 28),
+    cachedGeo('shield-halo', () => new THREE.TorusGeometry(1.45, 0.08, 8, 28)),
     new THREE.MeshBasicMaterial({
       color: 0xf59e0b,
       transparent: true,
@@ -365,7 +399,7 @@ export function buildEnemyModel(
   root.add(shieldHalo);
 
   const markHalo = new THREE.Mesh(
-    new THREE.RingGeometry(0.55, 0.72, 20),
+    cachedGeo('mark-halo', () => new THREE.RingGeometry(0.55, 0.72, 20)),
     new THREE.MeshBasicMaterial({
       color: 0xfacc15,
       transparent: true,
@@ -1059,22 +1093,30 @@ export function buildEnemyModel(
 export function buildOssuaryEnvironmentProps(
   scene: THREE.Scene,
   colliders: PillarCollider[],
-  bronzeBump: THREE.Texture
-): { brazierLights: THREE.PointLight[]; brazierFlames: THREE.Mesh[] } {
+  bronzeBump: THREE.Texture,
+  particleSoft?: THREE.Texture
+): {
+  brazierLights: THREE.PointLight[];
+  brazierFlames: THREE.Mesh[];
+  brazierHalos: THREE.Sprite[];
+} {
   const brazierLights: THREE.PointLight[] = [];
   const brazierFlames: THREE.Mesh[] = [];
+  const brazierHalos: THREE.Sprite[] = [];
 
   const stoneMat = new THREE.MeshStandardMaterial({
-    color: 0x201c20,
+    color: 0x1d191e,
     roughness: 0.88,
     metalness: 0.08,
+    envMapIntensity: 0.8,
   });
   const bronzeMat = new THREE.MeshStandardMaterial({
-    color: 0x7a5632,
-    roughness: 0.34,
-    metalness: 0.84,
+    color: 0x865d35,
+    roughness: 0.3,
+    metalness: 0.88,
     bumpMap: bronzeBump,
-    bumpScale: 0.05,
+    bumpScale: 0.055,
+    envMapIntensity: 1.35,
   });
   const boneMat = new THREE.MeshStandardMaterial({
     color: 0xb7ab96,
@@ -1084,7 +1126,7 @@ export function buildOssuaryEnvironmentProps(
   const flameMat = new THREE.MeshStandardMaterial({
     color: 0xff5a1f,
     emissive: 0xff3b00,
-    emissiveIntensity: 3.6,
+    emissiveIntensity: 3.8,
     roughness: 0.25,
     toneMapped: false,
   });
@@ -1095,7 +1137,7 @@ export function buildOssuaryEnvironmentProps(
 
     if (col.kind === 'pillar') {
       const base = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.15, 1.28, 0.8, 8),
+        cachedGeo('pillar-base', () => new THREE.CylinderGeometry(1.15, 1.28, 0.8, 8)),
         stoneMat
       );
       base.position.y = 0.4;
@@ -1113,25 +1155,23 @@ export function buildOssuaryEnvironmentProps(
       group.add(shaft);
 
       // Iron chain rings wrapped around the pillar
+      const chainGeo = cachedGeo('pillar-chain', () => new THREE.TorusGeometry(0.95, 0.09, 6, 14));
       for (const ry of [1.8, 3.3, 4.8]) {
-        const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(0.95, 0.09, 6, 14),
-          stoneMat
-        );
+        const ring = new THREE.Mesh(chainGeo, stoneMat);
         ring.rotation.x = Math.PI / 2;
         ring.position.y = ry;
         group.add(ring);
       }
 
       const cap = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.3, 0.9, 0.8, 8),
+        cachedGeo('pillar-cap', () => new THREE.CylinderGeometry(1.3, 0.9, 0.8, 8)),
         stoneMat
       );
       cap.position.y = col.height - 0.3;
       group.add(cap);
     } else if (col.kind === 'brazier') {
       const pedestal = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.45, 0.74, 1.15, 8),
+        cachedGeo('brazier-pedestal', () => new THREE.CylinderGeometry(0.45, 0.74, 1.15, 8)),
         stoneMat
       );
       pedestal.position.y = 0.57;
@@ -1140,7 +1180,7 @@ export function buildOssuaryEnvironmentProps(
       group.add(pedestal);
 
       const bowl = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.76, 0.42, 0.52, 10),
+        cachedGeo('brazier-bowl', () => new THREE.CylinderGeometry(0.76, 0.42, 0.52, 10)),
         bronzeMat
       );
       bowl.position.y = 1.32;
@@ -1148,16 +1188,32 @@ export function buildOssuaryEnvironmentProps(
       group.add(bowl);
 
       const flame = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.38, 1),
+        cachedGeo('brazier-flame', () => new THREE.OctahedronGeometry(0.38, 1)),
         flameMat
       );
       flame.position.y = 1.72;
       group.add(flame);
       brazierFlames.push(flame);
 
+      if (particleSoft) {
+        const haloMat = new THREE.SpriteMaterial({
+          map: particleSoft,
+          color: 0xff6b24,
+          transparent: true,
+          opacity: 0.62,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const halo = new THREE.Sprite(haloMat);
+        halo.position.y = 1.85;
+        halo.scale.set(2.9, 2.9, 1);
+        group.add(halo);
+        brazierHalos.push(halo);
+      }
+
       // Unshadowed point light (strictly <= 4 total)
-      const pt = new THREE.PointLight(0xff6b24, 9.5, 16, 1.7);
-      pt.position.set(col.x, 2.3, col.z);
+      const pt = new THREE.PointLight(0xff6b24, 10.5, 17, 1.65);
+      pt.position.set(col.x, 2.35, col.z);
       scene.add(pt);
       brazierLights.push(pt);
     } else if (col.kind === 'ossuary') {
@@ -1279,7 +1335,7 @@ export function buildOssuaryEnvironmentProps(
   buttresses.computeBoundingSphere();
   scene.add(buttresses);
 
-  return { brazierLights, brazierFlames };
+  return { brazierLights, brazierFlames, brazierHalos };
 }
 
 export function buildGaapModel(
@@ -1886,10 +1942,12 @@ export function applyActEnvironmentTheme(params: {
   scene: THREE.Scene;
   hemiLight: THREE.HemisphereLight;
   keyLight: THREE.DirectionalLight;
+  rimLight?: THREE.DirectionalLight;
   floorMat: THREE.MeshStandardMaterial;
   floorSigilMat: THREE.MeshBasicMaterial;
   brazierLights: THREE.PointLight[];
   brazierFlames: THREE.Mesh[];
+  brazierHalos?: THREE.Sprite[];
   eclipseHalo?: THREE.Mesh;
 }): void {
   const {
@@ -1897,10 +1955,12 @@ export function applyActEnvironmentTheme(params: {
     scene,
     hemiLight,
     keyLight,
+    rimLight,
     floorMat,
     floorSigilMat,
     brazierLights,
     brazierFlames,
+    brazierHalos,
     eclipseHalo,
   } = params;
 
@@ -1914,7 +1974,10 @@ export function applyActEnvironmentTheme(params: {
       hemiInt: number;
       keyColor: number;
       keyInt: number;
+      rimColor: number;
       floorTint: number;
+      floorEmissive: number;
+      floorEmissiveInt: number;
       floorRough: number;
       sigilColor: number;
       flameColor: number;
@@ -1924,14 +1987,17 @@ export function applyActEnvironmentTheme(params: {
   > = {
     1: {
       bg: 0x09070b,
-      fogDensity: 0.035,
+      fogDensity: 0.036,
       hemiSky: 0x4b587c,
       hemiGround: 0x1b100b,
-      hemiInt: 0.45,
+      hemiInt: 0.44,
       keyColor: 0xffb578,
-      keyInt: 1.35,
+      keyInt: 1.4,
+      rimColor: 0x7c3aed,
       floorTint: 0xffffff,
-      floorRough: 0.82,
+      floorEmissive: 0xd9480f,
+      floorEmissiveInt: 0.28,
+      floorRough: 0.92,
       sigilColor: 0xffffff,
       flameColor: 0xff5a1f,
       flameEmissive: 0xff3b00,
@@ -1945,9 +2011,12 @@ export function applyActEnvironmentTheme(params: {
       hemiGround: 0x09161b,
       hemiInt: 0.56,
       keyColor: 0x99f6e4,
-      keyInt: 1.15,
+      keyInt: 1.2,
+      rimColor: 0x0ea5e9,
       floorTint: 0x8fb8be,
-      floorRough: 0.34,
+      floorEmissive: 0x0d9488,
+      floorEmissiveInt: 0.34,
+      floorRough: 0.48,
       sigilColor: 0x2dd4bf,
       flameColor: 0x2dd4bf,
       flameEmissive: 0x0d9488,
@@ -1961,9 +2030,12 @@ export function applyActEnvironmentTheme(params: {
       hemiGround: 0x14070d,
       hemiInt: 0.48,
       keyColor: 0xfda4af,
-      keyInt: 1.4,
+      keyInt: 1.42,
+      rimColor: 0xe11d48,
       floorTint: 0x9d7a8b,
-      floorRough: 0.24,
+      floorEmissive: 0xbe123c,
+      floorEmissiveInt: 0.38,
+      floorRough: 0.34,
       sigilColor: 0xf43f5e,
       flameColor: 0xf43f5e,
       flameEmissive: 0xbe123c,
@@ -1972,14 +2044,17 @@ export function applyActEnvironmentTheme(params: {
     4: {
       // Throne of the Broken Crown: Total Eclipse amber-gold & deep abyss void
       bg: 0x09060d,
-      fogDensity: 0.03,
+      fogDensity: 0.031,
       hemiSky: 0x7c5828,
       hemiGround: 0x120a1c,
       hemiInt: 0.58,
       keyColor: 0xfde047,
-      keyInt: 1.55,
+      keyInt: 1.58,
+      rimColor: 0xf59e0b,
       floorTint: 0xd9c2a3,
-      floorRough: 0.46,
+      floorEmissive: 0xd97706,
+      floorEmissiveInt: 0.42,
+      floorRough: 0.58,
       sigilColor: 0xfacc15,
       flameColor: 0xfacc15,
       flameEmissive: 0xd97706,
@@ -1995,7 +2070,12 @@ export function applyActEnvironmentTheme(params: {
   hemiLight.intensity = cfg.hemiInt;
   keyLight.color.setHex(cfg.keyColor);
   keyLight.intensity = cfg.keyInt;
+  if (rimLight) {
+    rimLight.color.setHex(cfg.rimColor);
+  }
   floorMat.color.setHex(cfg.floorTint);
+  floorMat.emissive.setHex(cfg.floorEmissive);
+  floorMat.emissiveIntensity = cfg.floorEmissiveInt;
   floorMat.roughness = cfg.floorRough;
   floorSigilMat.color.setHex(cfg.sigilColor);
 
@@ -2006,6 +2086,11 @@ export function applyActEnvironmentTheme(params: {
     const mat = flame.material as THREE.MeshStandardMaterial;
     mat.color.setHex(cfg.flameColor);
     mat.emissive.setHex(cfg.flameEmissive);
+  }
+  if (brazierHalos) {
+    for (const halo of brazierHalos) {
+      halo.material.color.setHex(cfg.lightColor);
+    }
   }
   if (eclipseHalo) {
     eclipseHalo.visible = act === 4;

@@ -2,6 +2,8 @@ import { GoetiaDemon, GoetiaStatus } from './goetia72';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'choice' | 'act_clear' | 'gameover';
 
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
 export type ActNumber = 1 | 2 | 3 | 4;
 
 export type Act3Choice = 'containment' | 'bargain' | 'voracity';
@@ -118,6 +120,7 @@ export interface PlayerState {
   sealCastTimer: number;
   sealCooldown: number;
   eclipseCooldown: number;
+  bloodPactCooldown: number;
   invulnTimer: number;
   hitFlashTimer: number;
   walkDistance: number;
@@ -216,6 +219,9 @@ export interface HudSnapshot {
   sealCooldownRatio: number;
   synergyCooldownRatio: number;
   eclipseCooldownRatio: number;
+  bloodPactCooldownRatio: number;
+  activeSynergyAlly: CompanionId;
+  graphicsQuality: GraphicsQuality;
   attackActive: boolean;
   muted: boolean;
   bark: CombatBark | null;
@@ -286,5 +292,6 @@ export interface InputIntent {
   sealPressed: boolean;
   synergyPressed: boolean;
   eclipsePressed: boolean;
+  bloodPactPressed?: boolean;
   interactPressed: boolean;
 }

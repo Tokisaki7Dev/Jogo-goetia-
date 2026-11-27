@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { createApiApp } from './app.js';
 
@@ -17,6 +18,7 @@ const saveDataDir = process.env.SAVE_DATA_DIR
 
 async function bootstrap(): Promise<void> {
   const app = createApiApp({ saveDataDir });
+  const httpServer = http.createServer(app);
 
   if (!IS_PRODUCTION) {
     const vitePkg = 'vite';
@@ -26,12 +28,14 @@ async function bootstrap(): Promise<void> {
       }>;
     };
 
+    const disableHmr = process.env.DISABLE_HMR === 'true';
     const vite = await viteMod.createServer({
       configFile: path.resolve(clientDir, 'vite.config.ts'),
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
-        watch: process.env.DISABLE_HMR === 'true' ? null : {},
+        hmr: disableHmr ? false : { server: httpServer },
+        ws: { server: httpServer },
+        watch: disableHmr ? null : {},
       },
       appType: 'spa',
     });
@@ -51,7 +55,7 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  app.listen(PORT, HOST, () => {
+  httpServer.listen(PORT, HOST, () => {
     console.log(`[ars-goetia-server] http://${HOST}:${PORT} (${IS_PRODUCTION ? 'prod' : 'dev'})`);
   });
 }

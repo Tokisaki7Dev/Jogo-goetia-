@@ -5,10 +5,11 @@
   body,
   #root {
     width: 100%;
-    height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none;
     background-color: #09070a;
     color: #e7dfd3;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
@@ -16,6 +17,12 @@
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -29,4 +36,20 @@
 
 .hud-text-shadow {
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.8);
+}
+
+.safe-top {
+  top: max(0.75rem, env(safe-area-inset-top));
+}
+
+.safe-left {
+  left: max(0.75rem, env(safe-area-inset-left));
+}
+
+.safe-right {
+  right: max(0.75rem, env(safe-area-inset-right));
+}
+
+.safe-bottom {
+  bottom: max(1rem, env(safe-area-inset-bottom));
 }

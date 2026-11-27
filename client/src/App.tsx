@@ -31,6 +31,9 @@ const INITIAL_HUD: HudSnapshot = {
   sealCooldownRatio: 0,
   synergyCooldownRatio: 0,
   eclipseCooldownRatio: 0,
+  bloodPactCooldownRatio: 0,
+  activeSynergyAlly: 'gaap',
+  graphicsQuality: 'medium',
   attackActive: false,
   muted: false,
   bark: null,
@@ -89,17 +92,19 @@ export default function App() {
   }, []);
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#09070b]">
+    <main className="relative w-full h-[100dvh] overflow-hidden bg-[#09070b]">
       <div
         ref={canvasMountRef}
         data-testid="webgl-viewport"
-        className="absolute inset-0 w-full h-full"
+        className="absolute inset-0 w-full h-full touch-none"
       />
 
       {hud.phase === 'title' && (
         <TitleScreen
           hasSavedRun={hud.hasSavedRun}
           syncStatus={hud.syncStatus}
+          graphicsQuality={hud.graphicsQuality}
+          onSetQuality={(q) => engineRef.current?.setGraphicsQuality(q)}
           onStartNew={() => engineRef.current?.startNewRun()}
           onContinue={() => {
             void engineRef.current?.loadSavedRun(true);
@@ -125,6 +130,11 @@ export default function App() {
           onSeal={() => engineRef.current?.triggerSeal()}
           onSynergy={() => engineRef.current?.triggerSynergy()}
           onEclipse={() => engineRef.current?.triggerEclipse()}
+          onBloodPact={() => engineRef.current?.triggerBloodPact()}
+          onCycleSynergy={() => engineRef.current?.cycleSelectedSynergy()}
+          onTriggerSelectedSynergy={() =>
+            engineRef.current?.triggerSelectedSynergy()
+          }
           onInteract={() => engineRef.current?.triggerInteract()}
         />
       )}
@@ -144,6 +154,7 @@ export default function App() {
         onRestart={() => engineRef.current?.startNewRun()}
         onAdvanceAct={() => engineRef.current?.advanceToNextAct()}
         onSelectChoice={(choice) => engineRef.current?.selectAct3Choice(choice)}
+        onSetQuality={(q) => engineRef.current?.setGraphicsQuality(q)}
         onTitle={() => engineRef.current?.returnToTitle()}
       />
     </main>

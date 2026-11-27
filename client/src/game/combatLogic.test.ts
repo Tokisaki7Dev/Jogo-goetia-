@@ -12,7 +12,9 @@ import {
   createInitialPlayer,
   createInitialRiftGate,
   createSummonFromDemon,
+  cycleSynergyAlly,
   determineEnding,
+  getAvailableSynergyAllies,
   isWithinMeleeCone,
   markGoetiaBossDefeated,
   PARTITION_X,
@@ -469,6 +471,48 @@ test('pickPreferredSave prioritizes newer cloud updatedAt or empty local and fal
   const localNewer = pickPreferredSave(newerCloud, olderLocal);
   assert.equal(localNewer.source, 'local');
   assert.equal(localNewer.save?.act, 3);
+});
+
+test('Belial Pacto de Sangue executes marked targets and cycleSynergyAlly rotates active companions', () => {
+  assert.deepEqual(getAvailableSynergyAllies(true, false, false), ['gaap']);
+  assert.deepEqual(getAvailableSynergyAllies(true, true, true), ['gaap', 'paimon', 'belial']);
+  assert.equal(cycleSynergyAlly('gaap', true, true, true), 'paimon');
+  assert.equal(cycleSynergyAlly('paimon', true, true, true), 'belial');
+  assert.equal(cycleSynergyAlly('belial', true, true, true), 'gaap');
+  assert.equal(cycleSynergyAlly('belial', true, false, false), 'gaap');
+
+  const player = createInitialPlayer();
+  player.hp = 80;
+  player.x = 0;
+  player.z = 0;
+  player.facing = Math.PI; // -Z direction -> strike at (0, -2.2)
+
+  const gaap = createInitialGaap();
+  const paimon = createInitialPaimon(true);
+  const belial = createInitialBelial(true);
+  const markedButcher = createEnemy(1, 'butcher', 0, -2.5);
+  markedButcher.markedTimer = 5.0;
+
+  const ev = stepPlayerAndCombat(
+    player,
+    [markedButcher],
+    [],
+    emptyIntent({ bloodPactPressed: true }),
+    0.016,
+    { value: 1 },
+    undefined,
+    gaap,
+    undefined,
+    undefined,
+    null,
+    paimon,
+    belial
+  );
+
+  assert.equal(ev.bloodPactTriggered, true);
+  assert.equal(ev.belialStruck, true);
+  assert.ok(markedButcher.hp <= 0);
+  assert.ok(player.hp > 80);
 });
 
 

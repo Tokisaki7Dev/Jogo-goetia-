@@ -1,16 +1,26 @@
 import React from 'react';
-import { SyncStatus } from '../game/types';
+import { GraphicsQuality, SyncStatus } from '../game/types';
 
 interface TitleScreenProps {
   hasSavedRun: boolean;
   syncStatus: SyncStatus;
+  graphicsQuality: GraphicsQuality;
+  onSetQuality: (quality: GraphicsQuality) => void;
   onStartNew: () => void;
   onContinue: () => void;
 }
 
+const QUALITY_OPTIONS: Array<{ id: GraphicsQuality; label: string }> = [
+  { id: 'low', label: 'Baixa' },
+  { id: 'medium', label: 'Média' },
+  { id: 'high', label: 'Alta' },
+];
+
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   hasSavedRun,
   syncStatus,
+  graphicsQuality,
+  onSetQuality,
   onStartNew,
   onContinue,
 }) => {
@@ -26,9 +36,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       />
 
       {/* Main Title Lockup & CTAs */}
-      <div className="relative z-10 flex flex-col justify-center flex-1 px-6 sm:px-14 max-w-2xl">
+      <div className="relative z-10 flex flex-col justify-center flex-1 pl-[max(1.5rem,env(safe-area-inset-left))] pr-[max(1.5rem,env(safe-area-inset-right))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-14 max-w-2xl">
         {/* Bespoke inline SVG Goetia Seal Crest + Display Lockup */}
-        <div className="mb-6">
+        <div className="mb-5 sm:mb-6">
           <svg
             viewBox="0 0 460 170"
             className="w-full max-w-[440px] h-auto overflow-visible"
@@ -121,13 +131,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </svg>
         </div>
 
-        <p className="text-sm sm:text-base text-[#b7aa9b] max-w-md mb-8 leading-relaxed hud-text-shadow">
+        <p className="text-sm sm:text-base text-[#b7aa9b] max-w-md mb-6 sm:mb-8 leading-relaxed hud-text-shadow">
           Arrancado para o fundo do Abismo com uma chave demoníaca cravada no pulso.
           Sobreviva à vala de cinzas e teste o preço do Selo.
         </p>
 
         {/* Primary CTA & Optional Continue */}
-        <div className="flex flex-wrap items-center gap-4 pointer-events-auto">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4 pointer-events-auto">
           <button
             type="button"
             data-start="true"
@@ -154,32 +164,59 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           )}
         </div>
 
-        {syncStatus !== 'idle' && (
-          <div className="mt-4 inline-flex items-center gap-2 text-xs tracking-wider uppercase text-[#c9b8a6] hud-text-shadow">
-            <span
-              className={`inline-block w-2 h-2 ${
-                syncStatus === 'syncing'
-                  ? 'bg-[#38bdf8] animate-pulse'
-                  : syncStatus === 'cloud_ok'
-                  ? 'bg-[#34d399]'
-                  : 'bg-[#f59e0b]'
-              }`}
-            />
-            <span>
-              {syncStatus === 'syncing'
-                ? 'Sincronizando...'
-                : syncStatus === 'cloud_ok'
-                ? 'Nuvem OK'
-                : 'Salvo Local / Offline'}
+        {/* Graphics Quality Selector + Sync Badge */}
+        <div className="mt-5 flex flex-wrap items-center gap-4 pointer-events-auto">
+          <div className="inline-flex items-center gap-1.5 bg-[#120d11]/90 border border-[#4a3524] px-2 py-1">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-[#9b8d7e] mr-1">
+              3D
             </span>
+            {QUALITY_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`title-quality-${opt.id}`}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onSetQuality(opt.id);
+                }}
+                className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider cursor-pointer border ${
+                  graphicsQuality === opt.id
+                    ? 'bg-[#7f1d1d] border-[#d4a36a] text-[#fff1f2]'
+                    : 'bg-transparent border-transparent text-[#9b8d7e] hover:text-[#e7dfd3]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
-        )}
+
+          {syncStatus !== 'idle' && (
+            <div className="inline-flex items-center gap-2 text-xs tracking-wider uppercase text-[#c9b8a6] hud-text-shadow">
+              <span
+                className={`inline-block w-2 h-2 ${
+                  syncStatus === 'syncing'
+                    ? 'bg-[#38bdf8]'
+                    : syncStatus === 'cloud_ok'
+                    ? 'bg-[#34d399]'
+                    : 'bg-[#f59e0b]'
+                }`}
+              />
+              <span>
+                {syncStatus === 'syncing'
+                  ? 'Sincronizando...'
+                  : syncStatus === 'cloud_ok'
+                  ? 'Nuvem OK'
+                  : 'Salvo Local / Offline'}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Single flat control-hint line in bottom safe margin */}
-      <div className="relative z-10 px-6 sm:px-14 pb-6">
-        <p className="text-xs tracking-[0.08em] text-[#9b8d7e] hud-text-shadow">
-          WASD Mover · Clique / J Golpe · Shift Esquiva · E Selo · Q Fenda · C Eclipse · F Interagir · G Grimório
+      <div className="relative z-10 pl-[max(1.5rem,env(safe-area-inset-left))] pr-[max(1.5rem,env(safe-area-inset-right))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-14">
+        <p className="text-[11px] sm:text-xs tracking-[0.08em] text-[#9b8d7e] hud-text-shadow">
+          WASD Mover · Clique / J Golpe · Shift Esquiva · E Selo · Q Fenda · C Eclipse · X Sangue · F Interagir · G Grimório
         </p>
       </div>
     </div>

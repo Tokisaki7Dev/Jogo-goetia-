@@ -10,6 +10,7 @@ import {
   ActNumber,
   ActiveSummonState,
   CombatBark,
+  CompanionId,
   CompanionState,
   EndingId,
   EndingSummary,
@@ -257,6 +258,11 @@ export const TOKISAKI_BARKS = {
     text: 'Paimon revela a farsa, Belial cobra o juro e o Selo fecha a conta!',
     tone: 'paimon' as const,
   },
+  bloodPactCast: {
+    speaker: 'Tokisaki & Belial',
+    text: 'Pacto de Sangue! Corte os marcados e cobre o juro com juros.',
+    tone: 'belial' as const,
+  },
   wave2: {
     speaker: 'Tokisaki',
     text: 'Mais açougueiros da Goetia? Eles cobram por hora ou só gostam de apanhar no escuro?',
@@ -350,12 +356,41 @@ export function createInitialPlayer(): PlayerState {
     sealCastTimer: 0,
     sealCooldown: 0,
     eclipseCooldown: 0,
+    bloodPactCooldown: 0,
     invulnTimer: 0,
     hitFlashTimer: 0,
     walkDistance: 0,
     damageReduction: 0,
     critBonus: 0,
   };
+}
+
+export function getAvailableSynergyAllies(
+  gaapActive: boolean,
+  paimonActive: boolean,
+  belialActive: boolean
+): CompanionId[] {
+  const list: CompanionId[] = [];
+  if (gaapActive) list.push('gaap');
+  if (paimonActive) list.push('paimon');
+  if (belialActive) list.push('belial');
+  return list.length > 0 ? list : ['gaap'];
+}
+
+export function cycleSynergyAlly(
+  current: CompanionId,
+  gaapActive: boolean,
+  paimonActive: boolean,
+  belialActive: boolean
+): CompanionId {
+  const available = getAvailableSynergyAllies(
+    gaapActive,
+    paimonActive,
+    belialActive
+  );
+  const idx = available.indexOf(current);
+  if (idx === -1) return available[0];
+  return available[(idx + 1) % available.length];
 }
 
 export function createEnemy(
@@ -781,6 +816,7 @@ export interface CombatStepEvents {
   sealTriggered: boolean;
   synergyTriggered: boolean;
   eclipseTriggered: boolean;
+  bloodPactTriggered: boolean;
   synergyCenter: { x: number; z: number } | null;
   riftOpened: boolean;
   altarClaimed: PactAltar | null;
@@ -872,6 +908,7 @@ export function stepPlayerAndCombat(
     sealTriggered: false,
     synergyTriggered: false,
     eclipseTriggered: false,
+    bloodPactTriggered: false,
     synergyCenter: null,
     riftOpened: false,
     altarClaimed: null,
@@ -893,6 +930,7 @@ export function stepPlayerAndCombat(
   player.dashCooldown = Math.max(0, player.dashCooldown - dt);
   player.sealCooldown = Math.max(0, player.sealCooldown - dt);
   player.eclipseCooldown = Math.max(0, player.eclipseCooldown - dt);
+  player.bloodPactCooldown = Math.max(0, player.bloodPactCooldown - dt);
   player.invulnTimer = Math.max(0, player.invulnTimer - dt);
   player.hitFlashTimer = Math.max(0, player.hitFlashTimer - dt);
   player.sealCastTimer = Math.max(0, player.sealCastTimer - dt);
@@ -1125,6 +1163,61 @@ export function stepPlayerAndCombat(
         }
         applyDamageToEnemy(e, eclipseDmg, true, true, player, events, true);
       }
+    }
+  }
+
+  // Synergy Skill 3 [X]: "Pacto de Sangue" (Tokisaki + Belial)
+  const BLOOD_PACT_COST = 38;
+  if (
+    input.bloodPactPressed &&
+    belial?.active &&
+    player.bloodPactCooldown <= 0 &&
+    player.sealEnergy >= BLOOD_PACT_COST
+  ) {
+    player.sealEnergy -= BLOOD_PACT_COST;
+    player.bloodPactCooldown = 5.5;
+    belial.synergyTimer = 0.7;
+    belial.riftAnimTimer = 0.5;
+    player.sealCastTimer = 0.32;
+    player.invulnTimer = Math.max(player.invulnTimer, 0.25);
+
+    const strikeX = player.x + Math.sin(player.facing) * 2.2;
+    const strikeZ = player.z + Math.cos(player.facing) * 2.2;
+    belial.x = strikeX;
+    belial.z = strikeZ;
+    events.bloodPactTriggered = true;
+    events.belialStruck = true;
+    events.synergyCenter = { x: strikeX, z: strikeZ };
+    events.bark = { ...TOKISAKI_BARKS.bloodPactCast, ttl: 3.4 };
+
+    const strikeRadius = 5.4;
+    const baseBloodDmg = 46 + player.sealCorruption * 4.8;
+    const killsBefore = events.hitsLanded.filter((h) => h.killed).length;
+
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.dead || e.dying) continue;
+      const dist = Math.hypot(e.x - strikeX, e.z - strikeZ);
+      if (dist <= strikeRadius + e.radius) {
+        const isDebilitated =
+          (e.markedTimer ?? 0) > 0 ||
+          e.behavior === 'stagger' ||
+          e.hp <= e.maxHp * 0.55;
+        const dmg = Math.round(baseBloodDmg * (isDebilitated ? 1.85 : 1.0));
+        if (!e.isBoss) {
+          e.behavior = 'stagger';
+          e.stateTimer = 0.45;
+        }
+        applyDamageToEnemy(e, dmg, true, true, player, events, true);
+      }
+    }
+
+    const killsAfter = events.hitsLanded.filter((h) => h.killed).length;
+    if (killsAfter > killsBefore) {
+      player.hp = Math.min(
+        player.maxHp,
+        player.hp + (killsAfter - killsBefore) * 8
+      );
     }
   }
 

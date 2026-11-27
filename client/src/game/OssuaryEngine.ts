@@ -24,7 +24,9 @@ import {
   createInitialPlayer,
   createInitialRiftGate,
   createSummonFromDemon,
+  cycleSynergyAlly,
   determineEnding,
+  getAvailableSynergyAllies,
   getEndingById,
   getMaxWavesForAct,
   markGoetiaBossDefeated,
@@ -49,6 +51,7 @@ import {
   buildRiftGateVisual,
   buildSummonRig,
   buildTokisakiModel,
+  disposeGroupResources,
   EnemyRig,
   GaapRig,
   PaimonRig,
@@ -62,11 +65,13 @@ import {
   ActiveSummonState,
   ActNumber,
   CombatBark,
+  CompanionId,
   CompanionState,
   EndingSummary,
   EnemyState,
   FloatingDamage,
   GamePhase,
+  GraphicsQuality,
   HudSnapshot,
   InputIntent,
   PactAltar,
@@ -76,6 +81,24 @@ import {
   SavePayloadV2,
   SyncStatus,
 } from './types';
+
+const QUALITY_STORAGE_KEY = 'ars_goetia_quality_v1';
+
+function detectInitialQuality(): GraphicsQuality {
+  try {
+    const saved = window.localStorage.getItem(QUALITY_STORAGE_KEY);
+    if (saved === 'low' || saved === 'medium' || saved === 'high') {
+      return saved;
+    }
+    const isMobileLike =
+      window.matchMedia('(pointer: coarse)').matches ||
+      window.innerWidth < 900 ||
+      'ontouchstart' in window;
+    return isMobileLike ? 'medium' : 'high';
+  } catch {
+    return 'medium';
+  }
+}
 
 const _vec3A = new THREE.Vector3();
 const _vec3B = new THREE.Vector3();
@@ -129,6 +152,7 @@ export class OssuaryEngine {
 
   private hemiLight: THREE.HemisphereLight;
   private keyLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight;
   private floorMat: THREE.MeshStandardMaterial;
   private floorSigilMat: THREE.MeshBasicMaterial;
   private eclipseHalo: THREE.Mesh;
@@ -146,6 +170,7 @@ export class OssuaryEngine {
 
   private brazierLights: THREE.PointLight[] = [];
   private brazierFlames: THREE.Mesh[] = [];
+  private brazierHalos: THREE.Sprite[] = [];
 
   private enemyRigs = new Map<number, EnemyRig>();
   private projectileMeshes = new Map<number, THREE.Mesh>();
@@ -159,6 +184,9 @@ export class OssuaryEngine {
   private particleCursor = 0;
   private readonly PARTICLE_CAP = 260;
   private readonly AMBIENT_COUNT = 110;
+  private activeParticleCap = 260;
+  private activeAmbientCount = 110;
+  private graphicsQuality: GraphicsQuality = detectInitialQuality();
 
   private dashGhosts: DashGhost[] = [];
   private dashGhostTimer = 0;
@@ -178,6 +206,7 @@ export class OssuaryEngine {
   private altars: PactAltar[] = createInitialAltars(1);
   private goetia72: GoetiaDemon[] = createInitialGoetia72();
   private activeSummon: ActiveSummonState | null = null;
+  private activeSynergyAlly: CompanionId = 'gaap';
   private lastSummonedDemonId = 33; // Default quick-summon: Gaap
   private invokedDemonIds = new Set<number>();
 
@@ -218,6 +247,7 @@ export class OssuaryEngine {
   private sealBuffered = 0;
   private synergyBuffered = 0;
   private eclipseBuffered = 0;
+  private bloodPactBuffered = 0;
   private interactBuffered = 0;
   private touchMoveX = 0;
   private touchMoveY = 0;
@@ -297,11 +327,12 @@ export class OssuaryEngine {
     this.hemiLight = hemi;
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffb578, 1.35);
+    const keyLight = new THREE.DirectionalLight(0xffb578, 1.4);
     this.keyLight = keyLight;
     keyLight.position.set(12, 22, 10);
-    keyLight.castShadow = !this.isSoftwareGl;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.castShadow = !this.isSoftwareGl && this.graphicsQuality !== 'low';
+    const initialShadowSize = this.graphicsQuality === 'high' ? 2048 : 1024;
+    keyLight.shadow.mapSize.set(initialShadowSize, initialShadowSize);
     keyLight.shadow.camera.near = 2;
     keyLight.shadow.camera.far = 55;
     const d = 22;
@@ -313,14 +344,26 @@ export class OssuaryEngine {
     keyLight.shadow.normalBias = 0.02;
     this.scene.add(keyLight);
 
+    // Cool Gothic Rim / Back Light (no extra shadow map cost)
+    const rimLight = new THREE.DirectionalLight(0x7c3aed, 0.58);
+    this.rimLight = rimLight;
+    rimLight.position.set(-12, 13, -12);
+    rimLight.castShadow = false;
+    this.scene.add(rimLight);
+
     // Floor extended across Main Arena + Eastern Sealed Wing
     const floorMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: this.textures.floorColor,
       bumpMap: this.textures.floorBump,
-      bumpScale: 0.06,
-      roughness: 0.82,
-      metalness: 0.18,
+      bumpScale: 0.075,
+      roughnessMap: this.textures.floorRoughness,
+      roughness: 0.92,
+      metalness: 0.22,
+      emissive: 0xd9480f,
+      emissiveMap: this.textures.floorEmissive,
+      emissiveIntensity: 0.28,
+      envMapIntensity: 0.9,
     });
     this.floorMat = floorMat;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(54, 46, 1, 1), floorMat);
@@ -332,7 +375,7 @@ export class OssuaryEngine {
     const sigilMat = new THREE.MeshBasicMaterial({
       map: this.textures.sealSigil,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.38,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -350,10 +393,12 @@ export class OssuaryEngine {
     const props = buildOssuaryEnvironmentProps(
       this.scene,
       ARENA_COLLIDERS,
-      this.textures.bronzeBump
+      this.textures.bronzeBump,
+      this.textures.particleSoft
     );
     this.brazierLights = props.brazierLights;
     this.brazierFlames = props.brazierFlames;
+    this.brazierHalos = props.brazierHalos;
 
     this.eclipseHalo = new THREE.Mesh(
       new THREE.TorusGeometry(6.5, 0.22, 8, 42),
@@ -483,11 +528,13 @@ export class OssuaryEngine {
       roughness: 0.2,
     });
 
-    const pGeo = new THREE.SphereGeometry(0.08, 6, 6);
+    const pGeo = new THREE.OctahedronGeometry(0.068, 0);
     const pMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
     this.particleMesh = new THREE.InstancedMesh(pGeo, pMat, this.PARTICLE_CAP);
     this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -514,6 +561,7 @@ export class OssuaryEngine {
     }
 
     this.resetRunState(false, initialAct);
+    this.applyQualitySettings();
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -611,11 +659,22 @@ export class OssuaryEngine {
     speed: number,
     size = 1.2
   ): void {
-    for (let i = 0; i < count; i++) {
+    const scaledCount =
+      this.graphicsQuality === 'low'
+        ? Math.max(3, Math.round(count * 0.45))
+        : this.graphicsQuality === 'medium'
+        ? Math.max(4, Math.round(count * 0.72))
+        : count;
+    const minIdx = this.AMBIENT_COUNT;
+    const maxIdx = Math.min(this.PARTICLE_CAP, this.activeParticleCap);
+    for (let i = 0; i < scaledCount; i++) {
+      if (this.particleCursor < minIdx || this.particleCursor >= maxIdx) {
+        this.particleCursor = minIdx;
+      }
       const slot = this.particles[this.particleCursor];
       this.particleCursor++;
-      if (this.particleCursor >= this.PARTICLE_CAP) {
-        this.particleCursor = this.AMBIENT_COUNT;
+      if (this.particleCursor >= maxIdx) {
+        this.particleCursor = minIdx;
       }
       const angle = Math.random() * Math.PI * 2;
       const spd = speed * (0.4 + Math.random() * 0.8);
@@ -645,6 +704,7 @@ export class OssuaryEngine {
   private rebuildActAltars(): void {
     for (const vis of this.altarVisuals) {
       this.scene.remove(vis.group);
+      disposeGroupResources(vis.group);
     }
     this.altarVisuals = [];
     for (const alt of this.altars) {
@@ -665,12 +725,75 @@ export class OssuaryEngine {
       scene: this.scene,
       hemiLight: this.hemiLight,
       keyLight: this.keyLight,
+      rimLight: this.rimLight,
       floorMat: this.floorMat,
       floorSigilMat: this.floorSigilMat,
       brazierLights: this.brazierLights,
       brazierFlames: this.brazierFlames,
+      brazierHalos: this.brazierHalos,
       eclipseHalo: this.eclipseHalo,
     });
+  }
+
+  private applyQualitySettings(): void {
+    const q = this.graphicsQuality;
+    const rawDpr = window.devicePixelRatio || 1;
+    const targetDpr = this.isSoftwareGl
+      ? 1
+      : q === 'low'
+      ? 1.0
+      : q === 'medium'
+      ? Math.min(rawDpr, 1.5)
+      : Math.min(rawDpr, 1.75);
+    this.renderer.setPixelRatio(targetDpr);
+    this.handleResize();
+
+    const enableShadows = !this.isSoftwareGl && q !== 'low';
+    this.renderer.shadowMap.enabled = enableShadows;
+    this.keyLight.castShadow = enableShadows;
+    const desiredShadowSize = q === 'high' ? 2048 : 1024;
+    if (
+      enableShadows &&
+      (this.keyLight.shadow.mapSize.width !== desiredShadowSize ||
+        this.keyLight.shadow.mapSize.height !== desiredShadowSize)
+    ) {
+      this.keyLight.shadow.mapSize.set(desiredShadowSize, desiredShadowSize);
+      if (this.keyLight.shadow.map) {
+        this.keyLight.shadow.map.dispose();
+        this.keyLight.shadow.map = null;
+      }
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+
+    this.activeAmbientCount = q === 'low' ? 42 : q === 'medium' ? 75 : 110;
+    this.activeParticleCap = q === 'low' ? 140 : q === 'medium' ? 200 : 260;
+    this.rimLight.intensity = q === 'low' ? 0.35 : q === 'medium' ? 0.52 : 0.65;
+
+    for (let i = 0; i < this.AMBIENT_COUNT; i++) {
+      this.particles[i].active = i < this.activeAmbientCount;
+    }
+    for (const halo of this.brazierHalos) {
+      halo.visible = q !== 'low';
+    }
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    if (this.graphicsQuality === quality) return;
+    this.graphicsQuality = quality;
+    try {
+      window.localStorage.setItem(QUALITY_STORAGE_KEY, quality);
+    } catch {
+      // Ignore private browsing storage error
+    }
+    this.applyQualitySettings();
+    this.saveStatusMessage =
+      quality === 'low'
+        ? 'Gráficos: Baixa (FPS)'
+        : quality === 'medium'
+        ? 'Gráficos: Média (Equilibrado)'
+        : 'Gráficos: Alta (Diablo IV)';
+    this.saveStatusTimer = 2.2;
+    this.emitHud(true);
   }
 
   public startNewRun(startAct: ActNumber = 1): void {
@@ -734,12 +857,14 @@ export class OssuaryEngine {
       this.paimon.x = 2.5;
       this.paimon.z = 5.2;
       this.goetia72 = setDemonStatus(this.goetia72, 9, 'pact');
+      if (targetAct === 2) this.activeSynergyAlly = 'paimon';
     }
     if (targetAct >= 3) {
       this.belial.active = true;
       this.belial.x = -3.2;
       this.belial.z = 2.2;
       this.goetia72 = setDemonStatus(this.goetia72, 68, 'pact');
+      if (targetAct === 3) this.activeSynergyAlly = 'belial';
     }
 
     this.riftGate = createInitialRiftGate(targetAct);
@@ -810,6 +935,14 @@ export class OssuaryEngine {
     this.gaap.active = saved.allies.gaapJoined;
     this.paimon.active = saved.allies.paimonJoined;
     this.belial.active = saved.allies.belialJoined;
+    const availAllies = getAvailableSynergyAllies(
+      this.gaap.active,
+      this.paimon.active,
+      this.belial.active
+    );
+    if (!availAllies.includes(this.activeSynergyAlly)) {
+      this.activeSynergyAlly = availAllies[0];
+    }
     this.gaap.x = this.player.x - 2.2;
     this.gaap.z = Math.min(13.5, this.player.z + 1.5);
     this.paimon.x = this.player.x + 2.3;
@@ -1094,6 +1227,42 @@ export class OssuaryEngine {
     }
   }
 
+  public triggerBloodPact(): void {
+    if (this.phase === 'playing' && !this.grimoireOpen) {
+      this.bloodPactBuffered = 0.14;
+    }
+  }
+
+  public cycleSelectedSynergy(): void {
+    if (this.phase !== 'playing' || this.grimoireOpen) return;
+    this.activeSynergyAlly = cycleSynergyAlly(
+      this.activeSynergyAlly,
+      this.gaap.active,
+      this.paimon.active,
+      this.belial.active
+    );
+    this.emitHud(true);
+  }
+
+  public triggerSelectedSynergy(): void {
+    if (this.phase !== 'playing' || this.grimoireOpen) return;
+    const available = getAvailableSynergyAllies(
+      this.gaap.active,
+      this.paimon.active,
+      this.belial.active
+    );
+    if (!available.includes(this.activeSynergyAlly)) {
+      this.activeSynergyAlly = available[0];
+    }
+    if (this.activeSynergyAlly === 'paimon' && this.paimon.active) {
+      this.eclipseBuffered = 0.14;
+    } else if (this.activeSynergyAlly === 'belial' && this.belial.active) {
+      this.bloodPactBuffered = 0.14;
+    } else {
+      this.synergyBuffered = 0.14;
+    }
+  }
+
   public triggerInteract(): void {
     if (this.phase === 'playing' && !this.grimoireOpen) {
       this.interactBuffered = 0.18;
@@ -1127,6 +1296,8 @@ export class OssuaryEngine {
     }
 
     this.activeSummon = null;
+    this.activeSynergyAlly =
+      startAct >= 3 ? 'belial' : startAct === 2 ? 'paimon' : 'gaap';
     this.lastSummonedDemonId = 33;
     this.invokedDemonIds.clear();
     this.banterTriggered = false;
@@ -1179,6 +1350,7 @@ export class OssuaryEngine {
   private clearEnemyVisuals(): void {
     for (const rig of this.enemyRigs.values()) {
       this.scene.remove(rig.root);
+      disposeGroupResources(rig.root);
     }
     this.enemyRigs.clear();
   }
@@ -1213,6 +1385,7 @@ export class OssuaryEngine {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    this.renderer.render(this.scene, this.camera);
   }
 
   private clearInputs(): void {
@@ -1224,6 +1397,7 @@ export class OssuaryEngine {
     this.sealBuffered = 0;
     this.synergyBuffered = 0;
     this.eclipseBuffered = 0;
+    this.bloodPactBuffered = 0;
     this.interactBuffered = 0;
     this.pointerActive = false;
   }
@@ -1267,12 +1441,17 @@ export class OssuaryEngine {
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') {
       e.preventDefault();
       this.dashBuffered = 0.14;
-    } else if (e.code === 'KeyE' || e.code === 'KeyK' || e.code === 'KeyX') {
+    } else if (e.code === 'KeyE' || e.code === 'KeyK') {
       this.sealBuffered = 0.14;
     } else if (e.code === 'KeyQ') {
       this.synergyBuffered = 0.14;
     } else if (e.code === 'KeyC') {
       this.eclipseBuffered = 0.14;
+    } else if (e.code === 'KeyX') {
+      this.bloodPactBuffered = 0.14;
+    } else if (e.code === 'Tab') {
+      e.preventDefault();
+      this.cycleSelectedSynergy();
     } else if (e.code === 'KeyF') {
       this.interactBuffered = 0.18;
     } else if (e.code === 'KeyR') {
@@ -1318,6 +1497,10 @@ export class OssuaryEngine {
     e.preventDefault();
   };
 
+  private onPreventGesture = (e: Event) => {
+    e.preventDefault();
+  };
+
   private bindEvents(): void {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -1327,6 +1510,8 @@ export class OssuaryEngine {
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('contextmenu', this.onContextMenu);
+    canvas.addEventListener('gesturestart', this.onPreventGesture);
+    canvas.addEventListener('dblclick', this.onPreventGesture);
   }
 
   public dispose(): void {
@@ -1342,11 +1527,18 @@ export class OssuaryEngine {
     canvas.removeEventListener('pointerdown', this.onPointerDown);
     canvas.removeEventListener('pointermove', this.onPointerMove);
     canvas.removeEventListener('contextmenu', this.onContextMenu);
+    canvas.removeEventListener('gesturestart', this.onPreventGesture);
+    canvas.removeEventListener('dblclick', this.onPreventGesture);
 
+    this.clearEnemyVisuals();
+    for (const vis of this.altarVisuals) {
+      disposeGroupResources(vis.group);
+    }
     this.textures.dispose();
     this.projGeo.dispose();
     this.projEnemyMat.dispose();
     this.projGaapMat.dispose();
+    this.projPaimonMat.dispose();
     this.renderer.dispose();
     if (canvas.parentElement === this.container) {
       this.container.removeChild(canvas);
@@ -1391,6 +1583,7 @@ export class OssuaryEngine {
       sealPressed: this.sealBuffered > 0,
       synergyPressed: this.synergyBuffered > 0,
       eclipsePressed: this.eclipseBuffered > 0,
+      bloodPactPressed: this.bloodPactBuffered > 0,
       interactPressed: this.interactBuffered > 0,
     };
   }
@@ -1450,18 +1643,24 @@ export class OssuaryEngine {
 
     for (let i = 0; i < this.brazierLights.length; i++) {
       const flicker =
-        9.2 +
-        Math.sin(t * 7.3 + i * 2.1) * 1.4 +
-        Math.sin(t * 17.1 + i) * 0.6;
+        10.0 +
+        Math.sin(t * 7.3 + i * 2.1) * 1.5 +
+        Math.sin(t * 17.1 + i) * 0.65;
       this.brazierLights[i].intensity = flicker;
       const flame = this.brazierFlames[i];
       if (flame) {
         flame.scale.set(
           1 + Math.sin(t * 9 + i) * 0.14,
-          1 + Math.cos(t * 12 + i) * 0.22,
+          1 + Math.cos(t * 12 + i) * 0.24,
           1 + Math.sin(t * 9 + i) * 0.14
         );
         flame.rotation.y += dt * 2.1;
+      }
+      const halo = this.brazierHalos[i];
+      if (halo && halo.visible) {
+        const hs = 2.75 + Math.sin(t * 6.5 + i * 1.7) * 0.35;
+        halo.scale.set(hs, hs, 1);
+        halo.material.opacity = 0.52 + Math.sin(t * 8.2 + i) * 0.12;
       }
     }
 
@@ -1479,9 +1678,10 @@ export class OssuaryEngine {
     }
 
     // Pooled ash & combat burst particles
+    const cap = Math.min(this.PARTICLE_CAP, this.activeParticleCap);
     for (let i = 0; i < this.PARTICLE_CAP; i++) {
       const p = this.particles[i];
-      if (!p.active) {
+      if (i >= cap || !p.active) {
         _scale.set(0, 0, 0);
         _mat4.compose(_vec3A.set(0, -50, 0), _quat, _scale);
         this.particleMesh.setMatrixAt(i, _mat4);
@@ -1542,6 +1742,7 @@ export class OssuaryEngine {
     this.sealBuffered = Math.max(0, this.sealBuffered - dt);
     this.synergyBuffered = Math.max(0, this.synergyBuffered - dt);
     this.eclipseBuffered = Math.max(0, this.eclipseBuffered - dt);
+    this.bloodPactBuffered = Math.max(0, this.bloodPactBuffered - dt);
     this.interactBuffered = Math.max(0, this.interactBuffered - dt);
 
     if (!this.banterTriggered && this.elapsedSeconds > 6.0) {
@@ -1675,6 +1876,31 @@ export class OssuaryEngine {
           0.18,
           9.0,
           1.9
+        );
+      }
+      if (events.bloodPactTriggered && events.synergyCenter) {
+        this.bloodPactBuffered = 0;
+        this.sound.playSynergyCleave();
+        this.trauma = Math.min(1, this.trauma + 0.82);
+        this.hitstopTimer = 0.065;
+        this.synergyVortexTimer = 0.62;
+        this.synergyVortexMesh.position.set(
+          events.synergyCenter.x,
+          0.14,
+          events.synergyCenter.z
+        );
+        this.synergyVortexMat.color.setHex(0xf43f5e);
+        this.synergyVortexMesh.visible = true;
+        this.spawnBurst(
+          events.synergyCenter.x,
+          1.15,
+          events.synergyCenter.z,
+          32,
+          0.95,
+          0.14,
+          0.32,
+          8.8,
+          1.8
         );
       }
       if (events.riftOpened) {
@@ -2233,6 +2459,9 @@ export class OssuaryEngine {
       sealCooldownRatio: Math.min(1, this.player.sealCooldown / 3.2),
       synergyCooldownRatio: Math.min(1, this.gaap.synergyCooldown / 6.0),
       eclipseCooldownRatio: Math.min(1, this.player.eclipseCooldown / 7.5),
+      bloodPactCooldownRatio: Math.min(1, this.player.bloodPactCooldown / 5.5),
+      activeSynergyAlly: this.activeSynergyAlly,
+      graphicsQuality: this.graphicsQuality,
       attackActive: this.player.attackTimer > 0,
       muted: this.sound.isMuted(),
       bark: this.bark ? { ...this.bark } : null,
